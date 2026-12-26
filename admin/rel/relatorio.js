@@ -1,4 +1,4 @@
-// Copiado do app de gastos (v17) sem mudanças: o Administrador mostra as mesmas telas (rel-ponte.js).
+// Copiado do app de gastos sem mudanças (obra/copiar_rel.py): o Administrador mostra as mesmas telas (rel-ponte.js).
 // =====================================================================
 //  RELATÓRIO DO VEÍCULO (V7)
 //  Menu "+" do veículo > Relatório: Gastos (lista e gráfico) e
@@ -109,6 +109,14 @@ const Relatorio = (() => {
     }
     return trechos;
   }
+  /** v29: por que o gráfico de cada ~1.000 km ainda não aparece, e quanto falta. */
+  function textoFaltaBlocos(d) {
+    const curto = blocosDeConsumo(abastOrdenados(R.regs)).length >= 2; // (com o período inteiro, daria)
+    const falta = Math.max(100, Math.ceil((2 * BLOCO_KM - d.kmMedidos) / 100) * 100);
+    return (curto ? `Neste período há só ${km(d.kmMedidos)} medidos. Escolha um período maior para ver o gráfico.`
+      : `O gráfico aparece com uns ${km(2 * BLOCO_KM)} medidos (para comparar um trecho com o outro). Já são ${km(d.kmMedidos)}: faltam uns ${km(falta)}.`) +
+      (d.semMedida ? ` ${plural(d.semMedida, '1 abastecimento sem hodômetro ou sem litros não entra', '# abastecimentos sem hodômetro ou sem litros não entram')} nessa conta.` : '');
+  }
   function blocosDeConsumo(abast) {
     const trechos = trechosAprox(abast);
     const blocos = [];
@@ -169,7 +177,9 @@ const Relatorio = (() => {
     // km rodados: do menor ao maior hodômetro (abastecimentos e manutenções)
     const kms = periodo.filter(r => (r.tipo === 'abastecimento' || r.tipo === 'manutencao') && temKm(r)).map(r => Number(r.hodometro));
     res.kmRodados = kms.length >= 2 ? Math.max(...kms) - Math.min(...kms) : null;
-    res.kmPorDia = res.kmRodados != null ? res.kmRodados / res.dias : null;
+    // v29: por dia entre a primeira e a última leitura do hodômetro (antes dividia pelo período escolhido inteiro)
+    const lidos = periodo.filter(r => (r.tipo === 'abastecimento' || r.tipo === 'manutencao') && temKm(r) && r.data).map(r => r.data).sort();
+    res.kmPorDia = res.kmRodados != null ? res.kmRodados / (lidos.length >= 2 ? Math.max(1, diasEntre(lidos[0], lidos[lidos.length - 1])) : res.dias) : null;
 
     // combustível
     const totalComb = abast.reduce((s, r) => s + valor(r), 0);
@@ -184,8 +194,6 @@ const Relatorio = (() => {
       caro: comPreco.length ? comPreco.reduce((m, r) => (Number(r.precoLitro) > Number(m.precoLitro) ? r : m)) : null
     };
     const totalOutros = outros.reduce((s, r) => s + valor(r), 0);
-    res.custoCombKm = res.kmRodados > 0 && totalComb > 0 ? totalComb / res.kmRodados : null;
-    res.custoTotalKm = res.kmRodados > 0 && (totalComb + totalOutros) > 0 ? (totalComb + totalOutros) / res.kmRodados : null;
 
     // ---- trechos de tanque cheio a tanque cheio ----
     const ancoras = [];
@@ -241,6 +249,21 @@ const Relatorio = (() => {
     }
     res.semDados = comKm.length < 2; // menos de 2 abastecimentos com hodômetro: ainda não dá para calcular
 
+    // ---- custo por km ----
+    // v29: o combustível usa os MESMOS trechos da média km/L. Antes somava todos os abastecimentos do período, inclusive o que ainda não
+    // foi rodado: com 2 abastecimentos dava o dobro, com 6 uns 20% a mais. As outras despesas continuam divididas por todos os km rodados.
+    let combKm = null;
+    const pagos = tanques.filter(t => t.valor > 0);
+    if (pagos.length) combKm = pagos.reduce((s, t) => s + t.valor, 0) / pagos.reduce((s, t) => s + t.km, 0);
+    else if (!tanques.length && comKm.length >= 2) {
+      const i = comKm[0], j = comKm[comKm.length - 1], dist = Number(abast[j].hodometro) - Number(abast[i].hodometro);
+      const gasto = abast.slice(i + 1, j + 1).reduce((s, r) => s + valor(r), 0);
+      if (dist > 0 && gasto > 0) combKm = gasto / dist;
+    }
+    res.custoCombKm = combKm;
+    const outrosKm = res.kmRodados > 0 && totalOutros > 0 ? totalOutros / res.kmRodados : 0;
+    res.custoTotalKm = totalComb > 0 ? (combKm != null ? combKm + outrosKm : null) : (outrosKm || null);
+
     // ---- média aproximada por mês (só quando não há trecho de tanque cheio) ----
     if (res.aproximado) {
       const meses = new Map();
@@ -293,6 +316,9 @@ const Relatorio = (() => {
     const kmB = res.blocos.reduce((s, b) => s + b.km, 0);
     res.mediaBlocos = kmB > 0 ? kmB / res.blocos.reduce((s, b) => s + b.litros, 0) : null;
     res.quedaBlocos = quedaDosBlocos(res.blocos);
+    // v29: para dizer quanto falta, enquanto o gráfico não aparece
+    res.kmMedidos = trechosAprox(abast).reduce((s, t) => s + t.km, 0);
+    res.semMedida = abast.filter(r => !temKm(r) || !(litros(r) > 0)).length;
     return res;
   }
 
@@ -665,6 +691,8 @@ const Relatorio = (() => {
         (q ? `<div class="aviso-rel">⚠️ Nos últimos ${km(q.km)} o consumo caiu ${q.pct}%: ${num(q.agora, 1)} km/L (antes fazia ${num(q.antes, 1)} km/L).</div>` : '') +
         '<div class="como-calc">Conta aproximada: os litros que você colocou ÷ os km rodados até o abastecimento seguinte, em blocos de uns 1.000 km. ' +
         'Como o tanque nem sempre é completado, o aviso só aparece quando a queda passa de 15%: assim não dá alarme falso.</div></div>';
+    } else if (!d.semDados) { // v29: antes o gráfico sumia sem dizer por quê
+      html += '<div class="grupo"><div class="grupo-titulo">Consumo a cada ~1.000 km</div>' + `<div class="como-calc" data-falta-blocos>${textoFaltaBlocos(d)}</div></div>`;
     }
     if (d.barras.length) {
       const maior = Math.max(...d.barras.map(b => b.kml));

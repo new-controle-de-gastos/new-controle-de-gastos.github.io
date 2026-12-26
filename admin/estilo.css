@@ -967,6 +967,14 @@ html.fundo-travado, html.fundo-travado body { overflow: hidden; }
 .drv.dois .esp.am .br i { background: #e39b2f; }
 .drv.dois .esp.vm .tx b, .drv.dois .esp.vm .pc { color: #a12a22; }
 .drv.dois .esp.vm .br i { background: #d64541; }
+/* v29: cada lugar onde o app ocupa espaço (Backblaze, Supabase, Google Drive, GitHub e o ensaio) */
+.drv-app .lin.lugar { align-items: flex-start; padding: 9px 0; }
+.drv-app .lin.lugar > span { font-weight: 600; min-width: 0; }
+.drv-app .lin.lugar small { display: block; font-weight: 400; margin: 2px 0 0; }
+.drv-app .lin.lugar small.ruim { color: #a12a22; }
+.drv-app .lin.lugar b { flex: none; }
+.drv-app .lin.parte { padding-left: 10px; font-size: 13px; border-top: none; }
+.drv-app .lin.parte + .lin.lugar { margin-top: 4px; }
 /* cópias de segurança (Mais) */
 .cps { background: #fff; border: 1px solid #dfe6ee; border-radius: 14px; padding: 12px 14px; margin: 12px 16px; }
 .cps h3 { margin: 0 0 4px; font-size: 16px; color: #1d3a5c; }

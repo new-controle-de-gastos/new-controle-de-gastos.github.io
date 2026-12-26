@@ -1,4 +1,4 @@
-// Copiado do app de gastos (v17) sem mudanças: o Administrador mostra as mesmas telas (rel-ponte.js).
+// Copiado do app de gastos sem mudanças (obra/copiar_rel.py): o Administrador mostra as mesmas telas (rel-ponte.js).
 // =====================================================================
 //  V12: PNEUS
 //  - Na manutenção com "Pneu" nos itens (ou no botão "🛞 Trocou pneus?"),

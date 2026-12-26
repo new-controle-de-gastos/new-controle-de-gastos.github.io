@@ -19,7 +19,7 @@ if (typeof Base === 'undefined' || typeof AdminFundo === 'undefined' || typeof I
   setTimeout(() => Promise.all(['./', './base.js', './instalar.js', './admin-fundo.js', './admin.js'].map(u => fetch(u, { cache: 'reload' }))).catch(() => { /* sem internet: tenta de novo */ }).then(() => location.reload()), n ? 15000 : 1500);
   throw new Error('a página é de uma versão e os arquivos são de outra');
 }
-const VERSAO_ADMIN = '18'; // (o mesmo número vai no admin-fundo.js e no sw.js)
+const VERSAO_ADMIN = '19'; // (o mesmo número vai no admin-fundo.js e no sw.js)
 const nomeDaVersao = (v) => (/^\d/.test(String(v)) ? 'v' : 'V') + v; // como aparece na tela: "v18"
 
 // v17: os erros do próprio Administrador ficam anotados neste aparelho (só os 10 últimos) e vão junto com o próximo pedido do 🐞
@@ -386,8 +386,14 @@ const ErrosApp = (() => {
     delete novo.parcial; delete novo.ids; delete novo.mudaram;
     return novo;
   }
+  /** v19: a data e a hora de cada lançamento são as de onde a pessoa estava ("instante" guarda o momento exato). */
+  function acertarHoras(lista) {
+    lista.forEach((l) => { if (l.instante === undefined) { if (!Hora.tem(l)) return; l.instante = l.dataHora; } l.dataHora = Hora.de(l, l.instante); });
+  }
+  const instanteDe = (l) => (l.instante === undefined ? l : Object.assign({}, l, { dataHora: l.instante }));
   function usarDados(dados) {
     D = dados;
+    acertarHoras(D.lancamentos);
     aplicarFilaMelh(); // v4: pedidos salvos que ainda estão indo para o servidor
     D.carregadoEm = Date.now();
     D.lancamentos.sort((a, b) => (b.dataHora || 0) - (a.dataHora || 0));
@@ -997,10 +1003,29 @@ const ErrosApp = (() => {
     return b ? b + ' bytes' : '0';
   }
   let medindoUso = false;
+  function horaDaMedida(ms) {
+    const dt = new Date(ms), hoje = dt.toDateString() === new Date().toDateString(), h = String(dt.getHours()).padStart(2, '0') + ':' + String(dt.getMinutes()).padStart(2, '0');
+    return hoje ? 'hoje às ' + h : String(dt.getDate()).padStart(2, '0') + '/' + String(dt.getMonth() + 1).padStart(2, '0') + ' às ' + h;
+  }
+  /** v29: tudo o que o app ocupa, lugar por lugar: as fotos (Backblaze), o banco (Supabase), a cópia no Google Drive, o projeto (GitHub) e o servidor de ensaio. */
+  function htmlLugares(u, d) {
+    const lug = (ic, nome, valor, sub, ruim) => `<div class="lin lugar"><span>${ic} ${nome}${sub ? `<small${ruim ? ' class="ruim"' : ''}>${sub}</small>` : ''}</span><b>${valor}</b></div>`;
+    let h = lug('🗄️', 'Banco de dados', `${tam(d.banco.usado)} de ${tam(d.banco.limite)}`, 'Supabase');
+    if (u.drive) {
+      const c = u.drive, n = plural(c.arquivos, '1 arquivo', c.arquivos.toLocaleString('pt-BR') + ' arquivos');
+      h += lug('☁️', 'Cópia das fotos', tam(c.usado), 'No seu Google Drive · ' + (c.parou ? '⚠️ o Google não está recebendo as fotos novas. Veja se o seu Drive está cheio.'
+        : c.falta ? `${n} · ${plural(c.falta, 'falta 1, vai', 'faltam #, vão')} de madrugada` : n + (c.em ? ' · conferida ' + horaDaMedida(c.em) : '')), c.parou);
+    }
+    if (u.projeto) h += lug('🧩', 'Projeto guardado', `${tam(u.projeto.usado)} de ${tam(u.projeto.limite)}`, 'GitHub · o app, o servidor e os testes');
+    if (u.ensaio) h += lug('🧪', 'Servidor de ensaio', u.ensaio.parado ? 'parado' : `${tam(u.ensaio.usado)} de ${tam(u.ensaio.limite)}`, u.ensaio.parado ? 'É o normal: ele só liga para testar uma versão nova' : 'Outro projeto do Supabase, com dados inventados');
+    return h;
+  }
   function htmlUsoApp() {
     const u = D && D.driveUso;
     const d = D && D.drive;
-    let h = '<div class="drv-app" id="drv-app"><h4><span>📦 O que o app usa</span><span>' + (u ? tam(u.total) : '') + '</span></h4>';
+    const lugares = !!(u && d && d.banco && u.drive !== undefined); // v29: o servidor mede também o que fica fora do Backblaze e do banco
+    const tudo = u ? Number(u.total || 0) + (lugares ? Number(d.banco.usado || 0) + Number((u.drive || {}).usado || 0) + Number((u.projeto || {}).usado || 0) + Number((u.ensaio || {}).usado || 0) : 0) : 0;
+    let h = '<div class="drv-app" id="drv-app"><h4><span>📦 O que o app usa</span><span>' + (u ? tam(tudo) : '') + '</span></h4>';
     if (!u) {
       h += `<p class="dica-txt">${medindoUso ? 'Medindo… (pode levar um ou dois minutos)' : 'Ainda não foi medido. O servidor mede sozinho de madrugada, uma vez por dia.'}</p>`;
     } else {
@@ -1008,20 +1033,18 @@ const ErrosApp = (() => {
         ['arquivos', '🟩', Base.novo() ? 'Arquivos (PDF e XML)' : 'Arquivos (PDF) e relatórios', '#10b981'], ['copias', '🟪', Base.novo() ? 'Cópias de segurança' : 'Cópias de segurança da planilha', '#8b5cf6'],
         ['melhorias', '⬜', 'Melhorias (áudios e prints)', '#9ca3af'], ['outros', '▫️', 'Outros', '#d1d5db']];
       const tot = Math.max(1, Number(u.total) || 0);
+      if (lugares) h += `<div class="lin lugar"><span>📷 Fotos e arquivos<small>Backblaze</small></span><b>${tam(u.total)} de ${tam(d.limite)}</b></div>`;
       h += '<div class="br2">' + partes.filter(([k]) => u[k] > 0).map(([k, , , c]) => `<i style="width:${Math.max(0.8, u[k] / tot * 100)}%;background:${c}"></i>`).join('') + '</div>';
-      h += partes.filter(([k]) => k !== 'outros' || u[k] > 0).map(([k, ic, t]) => `<div class="lin"><span>${ic} ${t}</span><b>${tam(u[k])}</b></div>`).join('');
+      h += partes.filter(([k]) => k !== 'outros' || u[k] > 0).map(([k, ic, t]) => `<div class="lin${lugares ? ' parte' : ''}"><span>${ic} ${t}</span><b>${tam(u[k])}</b></div>`).join('');
+      if (lugares) h += htmlLugares(u, d);
       if (u.celulas != null) {
         const pc = Math.round(u.celulas / (u.limiteCelulas || 10000000) * 1000) / 10;
         const mil = (n) => (n >= 1000000 ? (n / 1000000).toFixed(1).replace('.', ',').replace(',0', '') + ' milhões' : n >= 1000 ? Math.round(n / 1000) + ' mil' : String(n));
         h += `<div class="lin"><span>📊 Planilha</span><b>${mil(u.celulas)} de 10 milhões de células (${String(pc).replace('.', ',')}%)</b></div>`;
       }
-      if (d && d.banco) h += `<div class="lin"><span>🗄️ Banco de dados</span><b>${tam(d.banco.usado)} de ${tam(d.banco.limite)} (${numero1(d.banco.pct)}%)</b></div>`; // VX1
-      const dt = new Date(u.em);
-      const hoje = dt.toDateString() === new Date().toDateString();
-      const hora = String(dt.getHours()).padStart(2, '0') + ':' + String(dt.getMinutes()).padStart(2, '0');
-      const quando = hoje ? 'hoje às ' + hora : String(dt.getDate()).padStart(2, '0') + '/' + String(dt.getMonth() + 1).padStart(2, '0') + ' às ' + hora;
+      if (d && d.banco && !lugares) h += `<div class="lin"><span>🗄️ Banco de dados</span><b>${tam(d.banco.usado)} de ${tam(d.banco.limite)} (${numero1(d.banco.pct)}%)</b></div>`; // VX1
       const pd = d && d.usado && !d.banco ? Math.round(u.total / d.usado * 100) : null;
-      h += `<small>${pd != null ? '= ' + Math.min(100, pd) + '% do que está usado no Drive · ' : ''}medido ${quando}${u.parcial ? ' (parte: muitos arquivos)' : ''}</small>`;
+      h += `<small>${pd != null ? '= ' + Math.min(100, pd) + '% do que está usado no Drive · ' : ''}medido ${horaDaMedida(u.em)}${u.parcial ? ' (parte: muitos arquivos)' : ''}</small>`;
     }
     h += `<button type="button" class="link-medir" data-medir-uso${medindoUso ? ' disabled' : ''}>${medindoUso ? 'Medindo…' : '🔄 Medir agora'}</button></div>`;
     return h;
@@ -1043,7 +1066,7 @@ const ErrosApp = (() => {
     if (!d || !d.limite) return;
     if (d.banco) { // VX1
       const proj = (/^https:\/\/([a-z0-9]+)\.supabase\.co/.exec(urlServidor()) || [])[1];
-      const k = abrirJanela('<h3>☁️ Espaço grátis do servidor</h3><p>As <b>fotos, os áudios e os arquivos</b> ficam no Backblaze (' + tam(d.limite) + ' de graça). Os <b>lançamentos</b> ficam no banco de dados, no Supabase (' + tam(d.banco.limite) + ' de graça).</p>' + htmlUsoApp() +
+      const k = abrirJanela('<h3>☁️ Espaço grátis do servidor</h3><p>As <b>fotos, os áudios e os arquivos</b> ficam no Backblaze (' + tam(d.limite) + ' de graça). Os <b>lançamentos</b> ficam no banco de dados, no Supabase (' + tam(d.banco.limite) + ' de graça).' + (D.driveUso && D.driveUso.drive ? ' Toda madrugada, as fotos novas ganham uma segunda cópia no seu Google Drive.' : '') + '</p>' + htmlUsoApp() +
         '<p>O app avisa neste celular quando um dos dois passar de <b>80%</b> e de <b>95%</b>. Se as fotos encherem, elas param de subir (os lançamentos continuam). Se o banco encher, os lançamentos ficam guardados nos celulares até ter espaço.</p>' +
         '<p><b>Para liberar espaço:</b> exclua o que não usa mais. Sai dos Excluídos em 30 dias, e as fotos são apagadas 30 dias depois.</p>' +
         '<div class="botoes-j"><a class="botao" target="_blank" rel="noopener" href="https://secure.backblaze.com/b2_buckets.htm">📷 Fotos</a>' +
@@ -1351,7 +1374,7 @@ const ErrosApp = (() => {
     $('lanc-ver-sub').textContent = l.participante + (l.aparelhoId ? ' · ' + (celularTexto(D.aparelhos.find(a => a.aparelhoId === l.aparelhoId)) || 'celular') : '');
     const lin = (a, b) => b ? `<div class="lin"><span>${a}</span><span>${b}</span></div>` : '';
     let html = `<div class="vtopo"><div class="linha1"><div class="n">${esc(l.descricao || '(sem descrição)')}</div><b>${brl(l.valorTotal)}</b></div>` +
-      `<div class="s">${dataHora(l.dataHora)} · ${seloSit(l)} ${seloFonte(l)}</div>${l.excluido ? `<div style="margin-top:6px">${prazoHtml(l.excluidoEm)}</div>` : ''}</div>`;
+      `<div class="s">${dataHora(l.dataHora)}${Hora.explica(instanteDe(l)) ? ' <small>' + esc(Hora.explica(instanteDe(l))) + '</small>' : ''} · ${seloSit(l)} ${seloFonte(l)}</div>${l.excluido ? `<div style="margin-top:6px">${prazoHtml(l.excluidoEm)}</div>` : ''}</div>`;
     html += '<div class="det">' +
       lin('Participante', esc(l.participante)) + lin('Categoria', (esc(l.categoria) || '—') + (l.catAprendida ? ' ✨' : '')) + lin('Pagamento', esc([l.meioPagamento, l.banco].filter(Boolean).join(' · ')) || '—') +
       lin('Titular', esc(l.titular)) + lin('Estabelecimento', l.estabelecimento ? esc(l.estabelecimento) + (l.estabAprendido ? ' ✨' : '') + naNotaHtml(l) : (l.notaNome ? naNotaHtml(l) : '')) + lin('Endereço', esc(l.endereco)) +
@@ -1482,7 +1505,7 @@ const ErrosApp = (() => {
     const html = '<div class="conteudo-adm">' + (l.transcricao ? `<div class="alerta-caixa azul" style="margin:12px 0 0"><span><b>Transcrição:</b> ${esc(l.transcricao)}</span></div>` : '') +
       `<label for="le-part">Participante</label><input id="le-part" value="${esc(l.participante)}">` +
       `<label for="le-desc">Descrição</label><input id="le-desc" value="${esc(l.descricao)}">` +
-      `<div class="grade2"><div><label for="le-data">Data e hora</label><input type="datetime-local" id="le-data" value="${paraInputLocal(l.dataHora)}"></div>` +
+      `<div class="grade2"><div><label for="le-data">Data e hora${Hora.explica(instanteDe(l)) ? ' (de lá)' : ''}</label><input type="datetime-local" id="le-data" value="${paraInputLocal(l.dataHora)}"></div>` +
       `<div><label for="le-valor">Valor total (R$)</label><input id="le-valor" inputmode="decimal" data-num="2" value="${valorTexto(l.valorTotal)}"></div></div>` +
       `<div class="grade2"><div><label for="le-cat">Categoria</label>${selectHtml('le-cat', D.listas.categorias, l.categoria)}</div>` +
       `<div><label for="le-meio">Pagamento</label>${selectHtml('le-meio', D.listas.meios, l.meioPagamento)}</div></div>` +
@@ -1536,7 +1559,7 @@ function lerItensEd() {
   }
   function lerLancEd() {
     return {
-      dataHora: $('le-data').value && $('le-data').value !== paraInputLocal(EDIT.orig.dataHora) ? new Date($('le-data').value).getTime() : EDIT.orig.dataHora, // (sem mexer, os segundos ficam)
+      dataHora: $('le-data').value && $('le-data').value !== paraInputLocal(EDIT.orig.dataHora) ? Hora.para(instanteDe(EDIT.orig), new Date($('le-data').value).getTime()) : instanteDe(EDIT.orig).dataHora, // (sem mexer, os segundos ficam)
       participante: $('le-part').value.trim(), descricao: $('le-desc').value.trim(), itens: lerItensEd(),
       valorTotal: lerValor($('le-valor').value), categoria: $('le-cat').value, meioPagamento: $('le-meio').value,
       banco: ehDinheiro($('le-meio').value) ? '' : $('le-banco').value.trim(), titular: $('le-titular').value.trim(),
@@ -2426,10 +2449,6 @@ function lerItensEd() {
     return '<div class="vnd-passos">' + passos.map((p, i) => `<div class="${i < agora ? 'feito' : i === agora ? 'agora' : ''}"><i>${i < agora ? '✓' : i + 1}</i><span>${p[1]}${i === agora && extra[p[0]] ? ` <small>${extra[p[0]]}</small>` : ''}</span></div>`).join('') + '</div>' +
       (v.falhas ? '<p>O Google demorou para responder. Tentando de novo…</p>' : '<p>Pode fechar o app: o servidor continua sozinho.</p>') +
       (!v.trocou || /^volta/.test(v.fase) ? '<div class="bts"><button class="botao pequeno" type="button" data-vinda="parar">Parar</button></div>' : '');
-  }
-  function resumoVinda(v) {
-    const n = (aba) => ((v.abas || {})[aba] || {}).novo || 0;
-    return `${plural(n('Lançamentos'), '1 lançamento', n('Lançamentos').toLocaleString('pt-BR') + ' lançamentos')}, ${plural(n('Contas'), '1 pessoa', '# pessoas')}, ${plural(n('Veículos'), '1 veículo', '# veículos')} e ${plural(v.fotos.certas, '1 foto ou arquivo', v.fotos.certas.toLocaleString('pt-BR') + ' fotos e arquivos')}`;
   }
   function avisosFotosVinda(v) {
     return (v.fotos.sumiram ? `<div class="vnd-av">${plural(v.fotos.sumiram, '1 arquivo já não existe no Google (foi apagado do Drive)', '# arquivos já não existem no Google (foram apagados do Drive)')}. <a href="#" data-vinda="problemas">ver</a></div>` : '') +

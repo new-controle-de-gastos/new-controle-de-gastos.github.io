@@ -1,9 +1,13 @@
 {
-  "ultima": "28",
+  "ultima": "29",
   "versoes": [
     {
       "v": "28",
       "nome": "v28"
+    },
+    {
+      "v": "29",
+      "nome": "v29"
     }
   ],
   "casca": {

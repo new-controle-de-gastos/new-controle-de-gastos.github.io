@@ -1,4 +1,4 @@
-// Copiado do app de gastos sem mudanças (sozinho, ao montar a versão): o Administrador mostra as mesmas telas (rel-ponte.js).
+// Copiado do app de gastos sem mudanças (obra/copiar_rel.py): o Administrador mostra as mesmas telas (rel-ponte.js).
 // =====================================================================
 //  EXPORTAR PLANILHA DO VEÍCULO (V8)
 //  Relatório > "Exportar planilha": escolhe o período e o formato
@@ -201,6 +201,7 @@ const Exportar = (() => {
       (!r.link && podeCompartilharArquivo() ? '<button type="button" class="botao-link" id="exp-baixar">💾 Só baixar o arquivo</button>' : '') +
       `<p class="exp-msg" id="exp-msg">${esc(msg)}</p>` +
       '<div class="botoes"><button class="botao" type="button" id="exp-fechar">Fechar</button></div>');
+    if (!$('exp-fechar')) return; // VX2: a pessoa fechou a janela enquanto a planilha ficava pronta
     $('exp-fechar').onclick = () => fechar();
     $('exp-email').onclick = () => passoEmail();
     $('exp-celular').onclick = () => compartilharCelular();
