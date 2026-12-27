@@ -1,7 +1,7 @@
 // =====================================================================
 //  v6: RELATÓRIO DO VEÍCULO NO ADMINISTRADOR
-//  As telas são as mesmas do app (relatorio.js, pneus.js e exportar.js,
-//  copiados do app sem mudança). Esta ponte entrega a elas, no lugar do
+//  As telas são as mesmas do app (relatorio.js, pneus.js, planilha.js e
+//  exportar.js, copiados do app sem mudança). Esta ponte entrega a elas, no lugar do
 //  banco do celular, os dados que o Administrador já carregou.
 //  A pessoa dona do veículo não fica sabendo de nada.
 // =====================================================================
@@ -32,6 +32,13 @@ const RelAdm = (() => {
   async function compartilhado(v) {
     const D = A().dados();
     return ((D && D.compartilhamentos) || []).some(c => c.veiculoId === v.id);
+  }
+
+  /** v20 (planilha, aba Meus veículos): os outros veículos da mesma pessoa. */
+  async function outrosVeiculos(v) {
+    const D = A().dados(), l = [];
+    for (const o of (D && D.veiculos) || []) if (o.id !== v.id && !o.excluido && o.contaId && o.contaId === v.contaId) l.push({ v: o, regs: await gastosDo(o.id) });
+    return l;
   }
 
   // ---- datas: o calendário do próprio celular ----
@@ -103,7 +110,7 @@ const RelAdm = (() => {
   };
   window.Veiculos = {
     ir: (tela, dados) => { if (TELA_DO_APP[tela]) A().ir(TELA_DO_APP[tela], dados); },
-    _util: { veiculoAtivo, gastosDo, abrirCalendario, definirData, compartilhado }
+    _util: { veiculoAtivo, gastosDo, abrirCalendario, definirData, compartilhado, outrosVeiculos }
   };
   window.Banco = {
     lerConfig: async (k, padrao) => (Object.prototype.hasOwnProperty.call(memoria, k) ? memoria[k] : padrao),
@@ -115,7 +122,7 @@ const RelAdm = (() => {
   // a planilha é montada no servidor como se fosse a dona do veículo pedindo
   window.Api = {
     chamar: async (acao, dados) => {
-      if (acao === 'exportarPlanilha') return A().chamar('admExportarPlanilha', dados.veiculoId, dados.formato, dados.planilha);
+      if (acao === 'exportarPlanilha') return A().chamar('admExportarPlanilha', dados.veiculoId, dados.formato, dados.planilha, dados.desenho);
       if (acao === 'enviarPlanilha') return A().chamar('admEnviarPlanilha', dados);
       const e = new Error('Ação indisponível no Administrador.');
       e.codigo = 'acao_desconhecida';

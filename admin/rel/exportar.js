@@ -6,6 +6,8 @@
 //  monta a planilha com as contas feitas aqui (relatorio.js) e devolve
 //  o arquivo (ou o link). Depois dá para compartilhar pelo celular
 //  (WhatsApp, Bluetooth, Drive...) ou mandar por e-mail.
+//  v30: a planilha vai desenhada daqui (planilha.js); e dá para gerar só o
+//  histórico de manutenção, sem valores, para mostrar na hora de vender.
 //  Tudo acontece numa janela só: cada passo troca o conteúdo dela, e o
 //  "voltar" do celular fecha a janela.
 // =====================================================================
@@ -20,7 +22,8 @@ const Exportar = (() => {
     { id: 'link', sigla: 'G', cor: '#0f9d58', nome: 'Google Planilhas', texto: 'Um link para abrir no navegador ou no app do Google (vale por 30 dias)' },
     { id: 'pdf', sigla: 'PDF', cor: '#c62828', nome: 'PDF', texto: 'Só para ver ou imprimir (não dá para editar)' }
   ];
-  const E = { aberto: false, vez: 0, veiculo: null, regs: [], de: '', ate: '', formato: 'xlsx', resultado: null, titulo: '', periodo: '' };
+  const E = { aberto: false, vez: 0, veiculo: null, regs: [], de: '', ate: '', formato: 'xlsx', oque: 'planilha', formatoDe: {}, resultado: null, titulo: '', periodo: '' };
+  const historico = () => E.oque === 'historico';
 
   function hojeIso() {
     const a = new Date();
@@ -37,6 +40,11 @@ const Exportar = (() => {
     const hoje = new Date();
     if (qual === 'tudo') return p;
     if (qual === 'ano') return { de: `${hoje.getFullYear()}-01-01`, ate: hojeIso() };
+    if (qual === 'passado') { // v30: em janeiro, o "Este ano" ainda está quase vazio
+      const a = String(hoje.getFullYear() - 1);
+      return E.regs.some(r => r.tipo !== 'galeria' && !r.excluirPendente && String(r.data || '').slice(0, 4) === a) ? { de: `${a}-01-01`, ate: `${a}-12-31` } : null;
+    }
+    if (qual === 'doze') return { de: iso(new Date(hoje.getFullYear(), hoje.getMonth() - 11, 1)), ate: hojeIso() }; // v30
     if (qual === 'tres') return { de: iso(new Date(hoje.getFullYear(), hoje.getMonth() - 2, 1)), ate: hojeIso() };
     if (qual === 'mes') return { de: iso(new Date(hoje.getFullYear(), hoje.getMonth(), 1)), ate: hojeIso() };
     return null;
@@ -58,6 +66,8 @@ const Exportar = (() => {
     E.de = p.de;
     E.ate = p.ate;
     E.formato = 'xlsx'; // V11: sem o "Lembrar este formato": sempre começa no Excel
+    E.oque = 'planilha';
+    E.formatoDe = { planilha: 'xlsx', historico: 'pdf' }; // v30: o histórico para vender começa no PDF
     E.tituloPronto = ''; // v19
     E.resultado = null;
     E.aberto = true;
@@ -69,18 +79,23 @@ const Exportar = (() => {
 
   function passoEscolher(erro = '') {
     const v = E.veiculo;
+    const temManutencao = E.regs.some(r => r.tipo === 'manutencao' && !r.excluirPendente);
+    const chip = (qual, nome) => `<button type="button" data-atalho="${qual}">${nome}</button>`;
     janela(`<h2>📥 Exportar planilha</h2><p class="exp-sub">${esc(v.modelo)} · ${esc(v.placa)}</p>` +
+      (temManutencao ? '<div class="exp-rotulo">O que você quer</div><div class="exp-atalhos" id="exp-oque">' +
+        [['planilha', 'Planilha completa'], ['historico', 'Histórico para vender']].map(([k, n]) => `<button type="button" data-oque="${k}" class="${E.oque === k ? 'marcado' : ''}" aria-pressed="${E.oque === k}">${n}</button>`).join('') + '</div>' +
+        (historico() ? '<p class="dica exp-hist">Só o que foi feito no veículo: datas, hodômetro, oficinas e peças. Sem nenhum valor.</p>' : '') : '') +
       '<div class="exp-rotulo">Período</div>' +
       `<div class="periodo"><div><label for="exp-de">De</label><input type="date" id="exp-de" value="${esc(E.de)}"></div>` +
       `<div><label for="exp-ate">Até</label><input type="date" id="exp-ate" value="${esc(E.ate)}"></div></div>` +
-      '<div class="exp-atalhos" id="exp-atalhos"><button type="button" data-atalho="tudo">Tudo</button><button type="button" data-atalho="ano">Este ano</button>' +
-      '<button type="button" data-atalho="tres">Últimos 3 meses</button><button type="button" data-atalho="mes">Este mês</button></div>' +
+      '<div class="exp-atalhos" id="exp-atalhos">' + chip('tudo', 'Tudo') + chip('ano', 'Este ano') + (atalho('passado') ? chip('passado', 'Ano passado') : '') + chip('doze', 'Últimos 12 meses') + chip('tres', 'Últimos 3 meses') + chip('mes', 'Este mês') + '</div>' +
       '<div class="exp-rotulo">Formato</div><div id="exp-formatos">' +
       FORMATOS.map(f => `<button type="button" class="exp-formato${f.id === E.formato ? ' marcado' : ''}" data-formato="${f.id}" aria-pressed="${f.id === E.formato}">` +
         `<span class="exp-sigla" style="background:${f.cor}">${f.sigla}</span><span class="exp-ftexto"><b>${esc(f.nome)}</b><small>${esc(f.texto)}</small></span>` +
         '<span class="exp-radio"></span></button>').join('') + '</div>' +
       `<p class="erro" id="exp-erro">${esc(erro)}</p>` +
-      '<div class="botoes"><button class="botao" type="button" id="exp-cancelar">Cancelar</button><button class="botao primario" type="button" id="exp-gerar">Gerar planilha</button></div>');
+      '<div class="botoes"><button class="botao" type="button" id="exp-cancelar">Cancelar</button>' +
+      `<button class="botao primario" type="button" id="exp-gerar">${historico() ? 'Gerar histórico' : 'Gerar planilha'}</button></div>`);
     marcarAtalho();
     $('exp-de').onchange = () => { E.de = $('exp-de').value; if (E.de && E.ate && E.de > E.ate) { E.ate = E.de; $('exp-ate').value = E.ate; } marcarAtalho(); };
     $('exp-ate').onchange = () => { E.ate = $('exp-ate').value; if (E.de && E.ate && E.de > E.ate) { E.de = E.ate; $('exp-de').value = E.de; } marcarAtalho(); };
@@ -93,10 +108,18 @@ const Exportar = (() => {
       $('exp-de').value = E.de; $('exp-ate').value = E.ate;
       marcarAtalho();
     };
+    if ($('exp-oque')) $('exp-oque').onclick = (e) => { // v30: a planilha completa ou o histórico para vender
+      const b = e.target.closest('[data-oque]');
+      if (!b || b.dataset.oque === E.oque) return;
+      E.oque = b.dataset.oque;
+      E.formato = E.formatoDe[E.oque];
+      passoEscolher();
+    };
     $('exp-formatos').onclick = (e) => {
       const b = e.target.closest('[data-formato]');
       if (!b) return;
       E.formato = b.dataset.formato;
+      E.formatoDe[E.oque] = E.formato;
       document.querySelectorAll('#exp-formatos [data-formato]').forEach((x) => {
         x.classList.toggle('marcado', x === b);
         x.setAttribute('aria-pressed', String(x === b));
@@ -126,26 +149,37 @@ const Exportar = (() => {
     if (!navigator.onLine) { passoEscolher('Sem internet: a planilha é montada no servidor. Conecte e tente de novo.'); return; }
     const v = E.veiculo;
     const regs = await Veiculos._util.gastosDo(v.id); // o que estiver no celular agora (inclusive o que ainda não subiu)
-    if (!regs.some(r => r.tipo !== 'galeria' && !r.excluirPendente && r.data && r.data >= E.de && r.data <= E.ate)) {
-      passoEscolher('Nenhum gasto neste período.');
+    const so = historico(); // v30: só o histórico de manutenção, sem valores
+    if (!regs.some(r => r.tipo !== 'galeria' && !r.excluirPendente && r.data && r.data >= E.de && r.data <= E.ate && (!so || r.tipo === 'manutencao'))) {
+      passoEscolher(so ? 'Nenhuma manutenção neste período.' : 'Nenhum gasto neste período.');
       return;
     }
-    try {
-    } catch (e) { /* só uma preferência */ }
     const perfil = (await Perfil.obter()) || {};
-    const dados = Relatorio.dadosPlanilha(v, regs, E.de, E.ate, {
-      eu: perfil.nome || '', compartilhado: await Veiculos._util.compartilhado(v, regs), agora: new Date()
-    });
-    E.titulo = `Relatório do ${v.modelo} · ${v.placa}`;
+    const info = { eu: perfil.nome || '', compartilhado: await Veiculos._util.compartilhado(v, regs), agora: new Date() };
+    // v30: o desenho pronto vai junto; os dados do jeito antigo também, para o caso de o ajudante do Google ainda ser o de antes
+    let dados = null, desenho;
+    try {
+      if (so) desenho = Planilha.historico(v, regs, E.de, E.ate, info);
+      else {
+        dados = Relatorio.dadosPlanilha(v, regs, E.de, E.ate, info);
+        info.outros = Veiculos._util.outrosVeiculos ? await Veiculos._util.outrosVeiculos(v) : [];
+        desenho = Planilha.montar(v, regs, E.de, E.ate, info);
+      }
+    } catch (e) {
+      console.error(e);
+      if (so) { passoEscolher('Não deu para montar o histórico. Tente de novo.'); return; }
+      desenho = undefined; // sai a planilha do jeito antigo
+    }
+    E.titulo = `${so ? 'Histórico de manutenção' : 'Relatório'} do ${v.modelo} · ${v.placa}`;
     E.periodo = `${dataBR(E.de)} a ${dataBR(E.ate)}`;
     const minha = ++E.vez;
-    janela('<div class="exp-montando"><div class="exp-giro"></div><div><b>Montando a planilha…</b>' +
-      '<small>Calculando e desenhando os gráficos. Pode levar uns 20 segundos.</small></div></div>' +
+    janela(`<div class="exp-montando"><div class="exp-giro"></div><div><b>${so ? 'Montando o histórico…' : 'Montando a planilha…'}</b>` +
+      `<small>${so ? 'Pode levar uns 15 segundos.' : 'Calculando e desenhando os gráficos. Pode levar uns 20 segundos.'}</small></div></div>` +
       '<div class="botoes"><button class="botao" type="button" id="exp-cancelar">Cancelar</button></div>');
     $('exp-cancelar').onclick = () => fechar();
     let r;
     try {
-      r = await Api.chamar('exportarPlanilha', { veiculoId: v.id, formato: E.formato, planilha: dados }, { tempoMs: 150000 });
+      r = await Api.chamar('exportarPlanilha', { veiculoId: v.id, formato: E.formato, planilha: dados, desenho }, { tempoMs: 150000 });
     } catch (e) {
       if (minha !== E.vez || !E.aberto) return;
       passoEscolher(e && e.codigo === 'acao_desconhecida'
@@ -160,6 +194,8 @@ const Exportar = (() => {
       const blob = await base64ParaBlob(r.base64, r.mime);
       E.resultado = { link: false, nome: r.nome, mime: r.mime, tamanho: r.tamanho || blob.size, base64: r.base64, arquivo: new File([blob], r.nome, { type: r.mime }) };
     }
+    E.tituloPronto = so ? 'Histórico pronto!' : '';
+    E.resultado.meta = so ? 'Sem valores' : `${r.abas || 5} abas`; // v30
     passoPronta();
   }
 
@@ -197,7 +233,7 @@ const Exportar = (() => {
       `<button type="button" class="exp-opcao" id="exp-celular"><span class="exp-icone azul">${compartilhar.icone}</span><span class="exp-ftexto"><b>${compartilhar.titulo}</b>` +
       `<small>${compartilhar.texto}</small>${compartilhar.chips.length ? `<span class="exp-chips">${compartilhar.chips.map(c => `<i>${c}</i>`).join('')}</span>` : ''}</span><span class="exp-seta">›</span></button>` +
       '<button type="button" class="exp-opcao" id="exp-email"><span class="exp-icone laranja">✉️</span><span class="exp-ftexto"><b>Enviar por e-mail</b>' +
-      `<small>${r.link ? 'O servidor manda o link' : 'O servidor manda a planilha anexada'} para o e-mail que você escolher</small></span><span class="exp-seta">›</span></button>` +
+      `<small>${r.link ? 'O servidor manda o link' : historico() ? 'O servidor manda o histórico anexado' : 'O servidor manda a planilha anexada'} para o e-mail que você escolher</small></span><span class="exp-seta">›</span></button>` +
       (!r.link && podeCompartilharArquivo() ? '<button type="button" class="botao-link" id="exp-baixar">💾 Só baixar o arquivo</button>' : '') +
       `<p class="exp-msg" id="exp-msg">${esc(msg)}</p>` +
       '<div class="botoes"><button class="botao" type="button" id="exp-fechar">Fechar</button></div>');
@@ -293,7 +329,7 @@ const Exportar = (() => {
       const resp = await Api.chamar('enviarPlanilha', dados, { tempoMs: 90000 });
       if (minha !== E.vez || !E.aberto) return;
       fechar();
-      App().toast(`✅ Planilha enviada para ${(resp.enviadoPara || lista).join(', ')}`, 5000);
+      App().toast(`✅ ${historico() ? 'Histórico enviado' : 'Planilha enviada'} para ${(resp.enviadoPara || lista).join(', ')}`, 5000);
     } catch (e) {
       if (minha !== E.vez || !E.aberto) return;
       passoEmail(App().mensagemErroGeral(e), texto);
@@ -303,6 +339,7 @@ const Exportar = (() => {
   /** v19: o relatório dos lançamentos (relatorio-lanc.js) mostra o "pronto" daqui (compartilhar e e-mail iguais). A janela é dele. */
   function mostrarResultado(res, info) {
     E.resultado = res;
+    E.oque = 'planilha';
     E.titulo = info.titulo;
     E.periodo = info.periodo;
     E.formato = info.formato === 'link' ? 'xlsx' : info.formato;

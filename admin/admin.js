@@ -19,7 +19,7 @@ if (typeof Base === 'undefined' || typeof AdminFundo === 'undefined' || typeof I
   setTimeout(() => Promise.all(['./', './base.js', './instalar.js', './admin-fundo.js', './admin.js'].map(u => fetch(u, { cache: 'reload' }))).catch(() => { /* sem internet: tenta de novo */ }).then(() => location.reload()), n ? 15000 : 1500);
   throw new Error('a página é de uma versão e os arquivos são de outra');
 }
-const VERSAO_ADMIN = '19'; // (o mesmo número vai no admin-fundo.js e no sw.js)
+const VERSAO_ADMIN = '20'; // (o mesmo número vai no admin-fundo.js e no sw.js)
 const nomeDaVersao = (v) => (/^\d/.test(String(v)) ? 'v' : 'V') + v; // como aparece na tela: "v18"
 
 // v17: os erros do próprio Administrador ficam anotados neste aparelho (só os 10 últimos) e vão junto com o próximo pedido do 🐞
@@ -1017,7 +1017,7 @@ const ErrosApp = (() => {
         : c.falta ? `${n} · ${plural(c.falta, 'falta 1, vai', 'faltam #, vão')} de madrugada` : n + (c.em ? ' · conferida ' + horaDaMedida(c.em) : '')), c.parou);
     }
     if (u.projeto) h += lug('🧩', 'Projeto guardado', `${tam(u.projeto.usado)} de ${tam(u.projeto.limite)}`, 'GitHub · o app, o servidor e os testes');
-    if (u.ensaio) h += lug('🧪', 'Servidor de ensaio', u.ensaio.parado ? 'parado' : `${tam(u.ensaio.usado)} de ${tam(u.ensaio.limite)}`, u.ensaio.parado ? 'É o normal: ele só liga para testar uma versão nova' : 'Outro projeto do Supabase, com dados inventados');
+    if (u.ensaio) h += lug('🧪', 'Servidor de ensaio', u.ensaio.parado ? 'parado' : `${tam(u.ensaio.usado)} de ${tam(u.ensaio.limite)}`, u.ensaio.parado ? 'O Supabase desliga o que fica uma semana sem uso. Só faz falta para testar uma versão nova: aí é ligar em supabase.com › gastos-ensaio › Resume project (PC)' : 'Outro projeto do Supabase, com dados inventados');
     return h;
   }
   function htmlUsoApp() {

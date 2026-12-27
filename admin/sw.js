@@ -4,7 +4,7 @@
 //  Ao publicar uma versão nova, aumente o número abaixo.
 //  Só mexe nos caches que começam com "admin-" (os do app das pessoas ficam). VX1: os do teste começam com "vx1-admin-".
 // =====================================================================
-const NUMERO = '19';
+const NUMERO = '20';
 // VX1: (se estes dois arquivos não carregarem, esta versão não entra: o navegador tenta de novo na próxima vez que o app abrir)
 importScripts('./config.js', './base.js?v=' + NUMERO);
 const COMECO = Base.cache;
@@ -26,6 +26,7 @@ const ARQUIVOS = [
   './rel/hora.js', // v19: a hora de onde a pessoa estava
   './rel/relatorio.js',
   './rel/pneus.js',
+  './rel/planilha.js', // v20: a planilha nova do veículo
   './rel/exportar.js',
   './rel/rel-app.css',
   './vendor/html2canvas.min.js',

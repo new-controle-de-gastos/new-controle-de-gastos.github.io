@@ -556,7 +556,7 @@ const Pneus = (() => {
 
   return {
     preparar, iniciarForm, atualizarForm: desenharForm, lerForm, textoVer, temPneu, ehMoto,
-    // usados nos testes
+    // usados na planilha (planilha.js) e nos testes
     _historico: historico, _separarMarcaMedida: separarMarcaMedida, _textoDoItem: textoDoItem, _tempo: tempo, _nomeGrupo: nomeGrupo
   };
 })();
