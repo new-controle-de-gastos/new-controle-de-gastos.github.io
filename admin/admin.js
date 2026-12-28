@@ -19,7 +19,7 @@ if (typeof Base === 'undefined' || typeof AdminFundo === 'undefined' || typeof I
   setTimeout(() => Promise.all(['./', './base.js', './instalar.js', './admin-fundo.js', './admin.js'].map(u => fetch(u, { cache: 'reload' }))).catch(() => { /* sem internet: tenta de novo */ }).then(() => location.reload()), n ? 15000 : 1500);
   throw new Error('a página é de uma versão e os arquivos são de outra');
 }
-const VERSAO_ADMIN = '20'; // (o mesmo número vai no admin-fundo.js e no sw.js)
+const VERSAO_ADMIN = '21'; // (o mesmo número vai no admin-fundo.js e no sw.js)
 const nomeDaVersao = (v) => (/^\d/.test(String(v)) ? 'v' : 'V') + v; // como aparece na tela: "v18"
 
 // v17: os erros do próprio Administrador ficam anotados neste aparelho (só os 10 últimos) e vão junto com o próximo pedido do 🐞
@@ -160,6 +160,19 @@ const ErrosApp = (() => {
     if (k === chaveDia(Date.now())) return 'hoje, ' + hora(ms);
     if (k === chaveDia(Date.now() - 86400000)) return 'ontem, ' + hora(ms);
     return new Date(ms).toLocaleDateString('pt-BR', { day: '2-digit', month: '2-digit' }) + ', ' + hora(ms);
+  }
+  /** v21: "hoje às 22:41", "ontem às 20:58", "sexta às 10:12", "12/12 às 10:12". */
+  function quandoFrase(ms) {
+    if (!ms) return '—';
+    const k = chaveDia(ms), dias = Math.round((new Date(chaveDia(Date.now()) + 'T12:00:00') - new Date(k + 'T12:00:00')) / 86400000), d = new Date(ms);
+    const dia = dias === 0 ? 'hoje' : dias === 1 ? 'ontem' : dias > 1 && dias < 7 ? ['domingo', 'segunda', 'terça', 'quarta', 'quinta', 'sexta', 'sábado'][d.getDay()]
+      : d.toLocaleDateString('pt-BR', { day: '2-digit', month: '2-digit' }) + (d.getFullYear() !== new Date().getFullYear() ? '/' + d.getFullYear() : '');
+    return dia + ' às ' + hora(ms);
+  }
+  /** v21: o que acabou de acontecer: "há 5 minutos"; depois de uma hora, o dia e a hora. */
+  function haQuanto(ms) {
+    const min = Math.floor((agoraServidor() - ms) / 60000);
+    return !ms ? '—' : min < 1 ? 'agora mesmo' : min < 60 ? 'há ' + plural(min, '1 minuto', '# minutos') : quandoFrase(ms);
   }
   function zapTexto(n) {
     let d = String(n || '').replace(/\D/g, '');
@@ -517,7 +530,7 @@ const ErrosApp = (() => {
       return {
         id: 'veic:' + r.id, veiculo: true, registro: r, dataHora: quando, participante: r.participante, aparelhoId: r.aparelhoId || '',
         descricao: `${t[0]} ${t[1]} · ${v.modelo}`, categoria: r.tipo === 'abastecimento' ? 'Combustível' : 'Veículo',
-        meioPagamento: r.formaPagamento, valorTotal: r.valor, status: r.status || 'confirmado', excluido: false, endereco: r.local,
+        meioPagamento: r.formaPagamento, banco: r.banco || '', titular: r.titular || '', valorTotal: r.valor, status: r.status || 'confirmado', excluido: false, endereco: r.local,
         origem: 'veiculo', itens: []
       };
     });
@@ -573,9 +586,55 @@ const ErrosApp = (() => {
   function melhoriasNovas() { return (D.melhorias || []).filter(m => m.situacao === 'Novo' && !m.excluido).length; }
   function filaIA() { return D.lancamentos.filter(l => !l.excluido && (l.status === 'aguardando_ia' || l.status === 'erro_ia')); }
 
+  // ---- v21: o que espera por você ----
+  const lerGuardado = (chave) => { try { const l = JSON.parse(localStorage.getItem(Base.chave(chave)) || 'null'); return Array.isArray(l) ? l : null; } catch (e) { return null; } };
+  /** As contas novas que você ainda não abriu neste aparelho. Na primeira vez, as que já existem contam como vistas. */
+  function contasNovas() {
+    const contas = (D.contas || []).filter(c => !c.excluido);
+    const vistas = lerGuardado('adm_contas_vistas');
+    if (!vistas) { guardar('adm_contas_vistas', JSON.stringify(contas.map(c => c.id))); return []; }
+    return contas.filter(c => !c.organizador && !vistas.includes(c.id) && agoraServidor() - (c.criadaEm || 0) < 30 * 86400000).sort((a, b) => b.criadaEm - a.criadaEm);
+  }
+  function marcarContaVista(id) {
+    const vistas = lerGuardado('adm_contas_vistas');
+    if (vistas && !vistas.includes(id)) guardar('adm_contas_vistas', JSON.stringify(vistas.concat(id)));
+  }
+  // o código que você já mandou não espera mais por você (se a pessoa pedir outro, volta a aparecer)
+  const chavePedido = (p) => p.contaId + ':' + p.pedidoEm;
+  function pedidosSenhaAbertos() { const m = lerGuardado('adm_codigos_mandados') || []; return (D.pedidosSenha || []).filter(p => !m.includes(chavePedido(p))); }
+  function marcarCodigoMandado(contaId) {
+    const p = (D.pedidosSenha || []).find(x => x.contaId === contaId), m = lerGuardado('adm_codigos_mandados') || [];
+    if (p && !m.includes(chavePedido(p))) guardar('adm_codigos_mandados', JSON.stringify(m.concat(chavePedido(p)).slice(-30)));
+  }
+  const ATRASO_IA = 60 * 60000; // (a IA sem cota tenta de novo sozinha; só vira assunto seu depois de uma hora)
+  /** A cópia da noite: null (sem notícia), true (feita) ou false (atrasada: mais de 30 horas). */
+  function copiaDaNoite() { const c = D.copiaUltima; return c && c.em ? agoraServidor() - c.em < 30 * 3600000 : null; }
+  function esperandoVoce() {
+    const l = [];
+    pedidosSenhaAbertos().forEach(p => l.push({ ic: '🔑', t: `<b>${esc(primeiroNome(p.nome))}</b> pediu o código da senha`, s: haQuanto(p.pedidoEm),
+      bt: p.whatsapp ? `<a class="botao pequeno primario" target="_blank" rel="noopener" href="${esc(linkZap(p.whatsapp, textoCodigo(p)))}" data-esp="codigo" data-id="${esc(p.contaId)}">Mandar</a>` : '', ir: 'pessoas' }));
+    pedidosCadastroPendentes().forEach(p => l.push({ ic: '🆕', t: `<b>${esc(p.nome)}</b> quer se cadastrar de novo`, s: haQuanto(p.criadoEm), ir: 'pessoas' }));
+    contasNovas().forEach(c => l.push({ ic: '👤', t: `<b>${esc(c.nome)}</b> criou uma conta`, s: haQuanto(c.criadaEm), ir: 'pessoa', id: c.id }));
+    const melh = (D.melhorias || []).filter(m => m.situacao === 'Novo' && !m.excluido).sort((a, b) => (b.criadoEm || 0) - (a.criadoEm || 0));
+    if (melh.length === 1) l.push({ ic: '🐞', t: `<b>${esc(primeiroNome(melh[0].participante))}</b> mandou uma melhoria`, s: haQuanto(melh[0].criadoEm), ir: 'melh' });
+    else if (melh.length) l.push({ ic: '🐞', t: `<b>${melh.length}</b> melhorias novas`, s: 'a última, ' + haQuanto(melh[0].criadoEm), ir: 'melh' });
+    const fila = filaIA(), erros = fila.filter(x => x.status === 'erro_ia').length;
+    const parados = fila.filter(x => x.status !== 'erro_ia' && agoraServidor() - (x.criadoEm || x.dataHora || 0) > ATRASO_IA).length;
+    if (erros) l.push({ ic: '🤖', t: plural(erros, '<b>1</b> lançamento que a IA não conseguiu ler', '<b>#</b> lançamentos que a IA não conseguiu ler'), s: 'dá para mandar ler de novo', ir: 'ia' });
+    if (parados) l.push({ ic: '⏳', t: plural(parados, '<b>1</b> lançamento esperando a IA', '<b>#</b> lançamentos esperando a IA'), s: 'há mais de 1 hora', ir: 'ia' });
+    if (copiaDaNoite() === false) l.push({ ic: '🛟', t: 'A <b>cópia da noite</b> está atrasada', s: 'a última foi ' + quandoFrase(D.copiaUltima.em), ir: 'mais' });
+    return l;
+  }
+  /** Sem nada para fazer: o que está certo, em uma linha. */
+  function tudoEmDia() {
+    const n = filaIA().length, ia = !n ? 'IA sem fila' : plural(n, 'a IA está lendo 1 lançamento', 'a IA está lendo # lançamentos');
+    const partes = (copiaDaNoite() ? ['cópia da noite feita'] : []).concat(ia).join(' e ');
+    return 'Nada esperando você. ' + partes[0].toUpperCase() + partes.slice(1) + '.';
+  }
+
   function atualizarContadores() {
     if (!D) return;
-    const ped = (D.pedidosSenha || []).length + pedidosCadastroPendentes().length;
+    const ped = pedidosSenhaAbertos().length + pedidosCadastroPendentes().length + contasNovas().length;
     const lixo = itensLixeira().length;
     const melh = melhoriasNovas();
     const ia = filaIA().length;
@@ -603,19 +662,54 @@ const ErrosApp = (() => {
   function quandoVoltou(fn) { if (ignorarPop > 0) depoisDoPop.push(fn); else fn(); }
   const rolagem = {};
 
+  // v21: no computador, os Lançamentos ficam em duas colunas (html.duas): a lista à esquerda, sempre à vista, e o lançamento aberto à direita
+  const duas = () => document.documentElement.classList.contains('duas');
+  const daLista = (tela, dados) => tela === 'lanc' || (!!(dados || {}).lista && ['lanc-ver', 'lanc-editar', 'gasto', 'gasto-editar'].includes(tela));
+  const listaAoLado = () => duas() && daLista(TELA, DADOS);
+  const abertoNaLista = () => (TELA !== 'lanc' && listaAoLado() ? DADOS.id : '');
+  function marcarNaLista() {
+    const id = abertoNaLista();
+    $('lanc-corpo').querySelectorAll('.cartao').forEach(c => c.classList.toggle('sel', !!id && (c.dataset.lanc === id || c.dataset.gasto === id)));
+  }
+  function refazerLista() {
+    const c = $('tela-lanc'), y = c.scrollTop;
+    RENDER.lanc();
+    lancAte(y);
+    c.scrollTop = y;
+  }
+  let trocaPendente = null; // (estava editando: volta uma tela antes de trocar o lançamento da direita)
+  /** Abre um lançamento pela lista. Com outro já aberto ao lado, troca o da direita (o "voltar" continua indo para a lista). */
+  async function abrirDaLista(tela, id) {
+    const dados = { id, lista: true };
+    if (!listaAoLado() || TELA === 'lanc') { ir(tela, dados); return; }
+    if (TELA === tela && DADOS.id === id) return;
+    if (/-editar$/.test(TELA) && mexendo() && !(await confirmar('Você mudou este lançamento e ainda não salvou.', 'Sair sem salvar', { perigo: true, titulo: 'Sair sem salvar?' }))) return;
+    quandoVoltou(() => {
+      const trocar = () => { history.replaceState({ tela, dados, d: profundidade }, ''); mostrar(tela, dados); };
+      if (DADOS.deVer) { trocaPendente = trocar; history.back(); } else trocar();
+    });
+  }
+
   function mostrar(tela, dados = {}, { manterRolagem = false } = {}) {
     if (TELA && TELA !== 'entrar') rolagem[TELA + '|' + JSON.stringify(DADOS || {})] = window.scrollY;
+    const eraLista = listaAoLado();
     document.querySelectorAll('.tela').forEach(t => t.classList.add('oculto'));
     $('tela-' + tela).classList.remove('oculto');
     TELA = tela;
     DADOS = dados || {};
+    document.documentElement.classList.toggle('com-lista', daLista(tela, DADOS));
+    document.documentElement.classList.toggle('so-lista', tela === 'lanc');
     const comNav = tela !== 'entrar';
     $('nav').classList.toggle('oculto', !comNav);
     document.body.classList.toggle('com-nav', comNav);
-    const aba = RAIZES.includes(tela) ? tela : (ABA_DE[tela] || '');
+    const aba = RAIZES.includes(tela) ? tela : DADOS.lista ? 'lanc' : (ABA_DE[tela] || '');
     const naLateral = false; // v3: a lateral não tem mais atalhos próprios (Excluídos, Melhorias e IA ficam em Mais)
     document.querySelectorAll('#nav [data-aba]').forEach(b => b.classList.toggle('ativa', b.dataset.aba === aba && !naLateral));
     document.querySelectorAll('#nav [data-ir]').forEach(b => b.classList.toggle('ativa', b.dataset.ir === tela));
+    if (listaAoLado() && D) { // v21: a lista da esquerda só é desenhada ao entrar nos Lançamentos (não perde o lugar)
+      if (!eraLista) { $('tela-lanc').scrollTop = 0; if (tela !== 'lanc') refazerLista(); } else marcarNaLista();
+      if (eraLista && tela === 'lanc') { window.scrollTo(0, 0); return; }
+    }
     if (!desenhar()) return;
     const y = rolagem[tela + '|' + JSON.stringify(DADOS)];
     if (manterRolagem && y && tela === 'lanc') lancAte(y); // v10: a lista vai aparecendo aos poucos
@@ -655,6 +749,7 @@ const ErrosApp = (() => {
     if (janelaAberta) { fecharJanela(true, true); return; }
     if (TELA === 'entrar') return;
     const st = e.state || { tela: 'inicio', d: 0 };
+    if (trocaPendente) { const f = trocaPendente; trocaPendente = null; profundidade = st.d || 0; f(); return; } // v21
     if (abaPendente && (st.d || 0) === 0) {
       const aba = abaPendente;
       abaPendente = null;
@@ -697,6 +792,10 @@ const ErrosApp = (() => {
   const chaveCampo = (e) => e.id || Object.keys(e.dataset).filter(k => /^pn/.test(k)).map(k => k + ':' + e.dataset[k]).join('');
   function redesenhar() {
     if (TELA === 'entrar') return;
+    if (listaAoLado() && D) { // v21: a lista da esquerda também
+      refazerLista();
+      if (TELA === 'lanc') return;
+    }
     if ((TELA === 'lanc-editar' || TELA === 'gasto-editar') && mexendo()) return; // ao salvar, vai só o que mudou
     let digitado = null;
     if (TELA === 'veiculo-editar' && mexendo()) { // (a foto nova tem de aparecer: desenha de novo e põe de volta só o que a pessoa mudou)
@@ -877,6 +976,13 @@ const ErrosApp = (() => {
     v.className = 'visor-adm';
     v.id = 'visor-adm';
     v.innerHTML = `<img src="${src}" alt="Foto"><button type="button" aria-label="Fechar">✕</button>`;
+    if (ehPC()) { // v21: no computador, clicar na foto aumenta (e arrasta com a rolagem); a nota comprida já abre aumentada
+      const img = v.querySelector('img');
+      const ver = () => { if (img.naturalHeight > img.naturalWidth * 2) v.classList.add('grande'); };
+      v.classList.add('pc');
+      if (img.complete && img.naturalWidth) ver(); else img.onload = ver;
+      img.addEventListener('click', () => v.classList.toggle('grande'));
+    }
     v.querySelector('button').onclick = () => { fecharVisor(true); };
     v.addEventListener('click', (e) => { if (e.target === v) fecharVisor(true); });
     document.body.appendChild(v);
@@ -899,6 +1005,32 @@ const ErrosApp = (() => {
       (a.tipo === 'foto' ? '📷<small>ver</small>' : a.tipo === 'documento' ? `📄<small>${rot(a)}</small>` : '🎤<small>ouvir</small>') + '</button>').join('') + '</div>' +
       '<div class="audio-caixa" data-audio></div>' +
       `<div class="dica-txt" style="margin:0 16px 8px">${arqs.map((a, i) => `<a href="${esc(a.url)}" target="_blank" rel="noopener">${a.tipo === 'foto' ? 'foto' : a.tipo === 'documento' ? esc(a.original || rot(a).toLowerCase()) : 'áudio'} ${a.tipo === 'documento' && a.original ? '' : i + 1}${Base.novo() ? ' ↗' : ' no Drive'}</a>`).join(' · ')}</div>`;
+  }
+  // v21: na tela larga, as fotos da nota ficam ao lado dos dados (carregam uma por vez; clicar abre grande)
+  const fotosDe = (arqs) => (duas() ? arqs.filter(a => a.tipo === 'foto') : []);
+  /** O que sobra para a parte de baixo: tudo, no celular; na tela larga, só o que não é foto. */
+  function restoHtml(titulo, arqs) {
+    const resto = duas() ? arqs.filter(a => a.tipo !== 'foto') : arqs;
+    return resto.length || !arqs.length ? `<div class="secao">${duas() && arqs.length ? 'Áudios e arquivos' : titulo}</div>` + anexosHtml(resto) : '';
+  }
+  function aoLadoHtml(dados, arqs) {
+    const fotos = fotosDe(arqs);
+    if (!fotos.length) return dados;
+    return `<div class="lado-a-lado"><div>${dados}</div><aside class="ao-lado">` + fotos.map((a, i) =>
+      `<button class="foto-lado" type="button" data-arq="${esc(a.driveId)}" data-tipo="foto" aria-label="Abrir a foto grande"><span class="carr">⏳</span></button>` +
+      `<p>Clique na foto para abrir grande · <a href="${esc(a.url)}" target="_blank" rel="noopener">${fotos.length > 1 ? `foto ${i + 1} de ${fotos.length}` : 'outra aba'} ↗</a></p>`).join('') + '</aside></div>';
+  }
+  async function encherFotos(corpo) {
+    for (const b of corpo.querySelectorAll('.foto-lado')) {
+      if (!b.isConnected) return; // já abriu outro lançamento
+      try {
+        const src = await baixarArquivo(b.dataset.arq);
+        if (b.isConnected) b.innerHTML = `<img src="${src}" alt="Foto da nota">`;
+      } catch (e) {
+        if (e instanceof ErroSessao) return;
+        b.innerHTML = '<span class="carr">Não deu para abrir a foto.<br>Clique para tentar de novo.</span>';
+      }
+    }
   }
   async function aoTocarAnexo(e) {
     const b = e.target.closest('[data-arq]');
@@ -947,7 +1079,7 @@ const ErrosApp = (() => {
     if (l.veiculo) {
       const r = l.registro;
       const det = [hora(l.dataHora), l.categoria, r.formaPagamento, detalheRegistro(r)].filter(Boolean).join(' · ');
-      return `<div class="cartao" data-gasto="${esc(r.id)}"><div class="corpo"><div class="desc">🚗 ${esc(l.descricao)}</div>` +
+      return `<div class="cartao${abertoNaLista() === r.id ? ' sel' : ''}" data-gasto="${esc(r.id)}"><div class="corpo"><div class="desc">🚗 ${esc(l.descricao)}</div>` +
         `<div class="meta"><span class="quem">${esc(primeiroNome(l.participante))}</span>${esc(det)}</div></div>` +
         `<div class="direita"><span class="valor">${brl(r.valor)}</span>${r.status && r.status !== 'confirmado' ? seloSit(r) : ''}</div></div>`;
     }
@@ -962,7 +1094,7 @@ const ErrosApp = (() => {
     const selos = [];
     if (situacao(l) !== 'confirmado') selos.push(seloSit(l));
     else if (ehNota(l)) selos.push(seloFonte(l));
-    return `<div class="cartao${l.excluido ? ' excluido' : ''}" data-lanc="${esc(l.id)}"><div class="corpo"><div class="desc">${esc(desc)}</div>` +
+    return `<div class="cartao${l.excluido ? ' excluido' : ''}${abertoNaLista() === l.id ? ' sel' : ''}" data-lanc="${esc(l.id)}"><div class="corpo"><div class="desc">${esc(desc)}</div>` +
       `<div class="meta"><span class="quem">${esc(primeiroNome(l.participante))}</span>${esc(meta)} ${icones}</div></div>` +
       `<div class="direita"><span class="valor">${l.valorTotal != null ? brl(l.valorTotal) : '—'}</span>${selos.join('')}</div></div>`;
   }
@@ -1086,42 +1218,36 @@ const ErrosApp = (() => {
   RENDER.inicio = () => {
     $('ini-versao').textContent = nomeDaVersao(VERSAO_ADMIN);
     $('ini-sub').textContent = 'Controle de Gastos · atualizado ' + (carregadoEm ? quandoCurto(carregadoEm).replace(/^hoje, /, 'às ') : '');
-    const lixo = itensLixeira();
-    const proxLixo = lixo.length ? Math.min(...lixo.map(x => diasRestantes(x.em))) : null;
-    const pedCad = pedidosCadastroPendentes().length;
-    const pedSenha = (D.pedidosSenha || []).length;
-    const melh = melhoriasNovas();
-    const fila = filaIA();
-    const erros = fila.filter(l => l.status === 'erro_ia').length;
-    const revisar = D.lancamentos.filter(l => !l.excluido && l.status === 'revisar').length + (D.registros || []).filter(r => !r.excluido && r.status === 'revisar').length;
-    const caixa = (acao, n, texto, extra) => `<button type="button" class="${n ? 'tem' : ''}" data-pend="${acao}"><b>${n}</b><span>${texto}</span>${extra ? `<small>${extra}</small>` : ''}</button>`;
     let html = htmlDrive(); // v12
     if (swEsperando) html += '<div class="alerta-caixa azul"><span>Há uma nova versão do app do administrador.</span><button class="botao pequeno" data-acao="atualizar-app" type="button">Atualizar</button></div>';
     html += BLOQUEADO && InstalarAdm.situacao() === 'menu' ? htmlBloqueado() : InstalarAdm.lembrete(); // VX2.3
     html += alertaMudanca(); // v18
     html += alertaVersoes(); // VX2
-    html += '<div class="secao">Esperando você</div><div class="pend">' +
-      caixa('pessoas', pedCad, plural(pedCad, 'Pedido de cadastro', 'Pedidos de cadastro')) +
-      caixa('pessoas', pedSenha, plural(pedSenha, 'Pedido de senha', 'Pedidos de senha')) +
-      caixa('melh', melh, plural(melh, 'Melhoria nova', 'Melhorias novas')) +
-      `<button type="button" class="${erros ? 'tem' : ''}" data-pend="ia"><b>${fila.length}</b><span>Na fila da IA</span>${erros ? `<small>${plural(erros, 'erro em 1 item', 'erro em # itens')}</small>` : ''}</button>` +
-      `<button type="button" data-pend="lixo"><b>${lixo.length}</b><span>Nos Excluídos</span>${proxLixo != null ? `<small>⏳ ${proxLixo <= 0 ? 'um apaga de vez hoje' : 'o próximo apaga em ' + plural(proxLixo, '1 dia', '# dias')}</small>` : ''}</button>` +
-      `<button type="button" data-pend="revisar"><b>${revisar}</b><span>Para revisar</span><small>nos celulares</small></button></div>`;
-    const todos = todosLancamentos().filter(l => !l.excluido);
-    const hoje = chaveDia(Date.now());
-    const totalHoje = todos.filter(l => chaveDia(l.dataHora || 0) === hoje).reduce((s, l) => s + (Number(l.valorTotal) || 0), 0);
-    const total = todos.reduce((s, l) => s + (Number(l.valorTotal) || 0), 0);
-    html += `<div class="secao">Gastos</div><div class="numeros" style="margin-top:0"><div><small>Hoje</small><b>${brl(totalHoje)}</b></div><div><small>Total</small><b>${brl(total)}</b></div></div>`;
-    const g = {};
-    todos.forEach(l => { const k = l.participante || '(sem nome)'; g[k] = (g[k] || 0) + (Number(l.valorTotal) || 0); });
-    const ks = Object.keys(g).sort((a, b) => g[b] - g[a]);
-    const max = ks.length ? Math.max(...ks.map(k => g[k])) : 0;
-    html += '<div class="caixa" style="margin-top:10px"><h4>Por pessoa</h4>' + (ks.length ? ks.map(k =>
-      `<div class="lin res" data-por-pessoa="${esc(k)}" style="cursor:pointer"><div><span>${esc(k)}</span><b>${brl(g[k])}</b></div><div class="barrinha"><div style="width:${max ? g[k] / max * 100 : 0}%"></div></div></div>`).join('')
-      : '<p class="dica-txt">Nenhum gasto lançado ainda.</p>') + '</div>';
-    html += '<div class="caixa"><h4>Atalhos</h4><div class="acoes" style="margin:6px 0 0">' +
-      `<a class="botao pequeno" target="_blank" rel="noopener" href="${esc(INFO.urlPlanilha || '#')}">${Base.novo() ? '🗄️ Abrir o banco' : '📊 Abrir planilha'}</a>` +
-      `<a class="botao pequeno" target="_blank" rel="noopener" href="${esc(INFO.urlPasta || '#')}">${Base.novo() ? '📷 Fotos no Backblaze' : '📁 Pasta no Drive'}</a></div></div>`;
+    // v21: só aparece o que precisa de você; sem nada, "Tudo em dia"
+    const esp = esperandoVoce();
+    html += esp.length ? `<div class="esperando"><h4>${plural(esp.length, '1 coisa esperando você', '# coisas esperando você')}</h4>` + esp.map(x =>
+      `<div class="li"><span class="ic" aria-hidden="true">${x.ic}</span><div class="tx">${x.t}<small>${esc(x.s)}</small></div>` +
+      (x.bt || `<button class="botao pequeno" type="button" data-esp="${x.ir}"${x.id ? ` data-id="${esc(x.id)}"` : ''}>Ver</button>`) + '</div>').join('') + '</div>'
+      : `<div class="em-dia"><span class="ic" aria-hidden="true">✅</span><div><b>Tudo em dia</b><small>${esc(tudoEmDia())}</small></div></div>`;
+    // os gastos de hoje e da semana (de segunda a domingo)
+    const hoje = chaveDia(Date.now()), seg = new Date(hoje + 'T12:00:00');
+    seg.setDate(seg.getDate() - (seg.getDay() + 6) % 7);
+    const segunda = chaveDia(seg.getTime()), todos = todosLancamentos().filter(l => !l.excluido && l.dataHora);
+    const caixaGasto = (titulo, de) => {
+      const l = todos.filter(x => { const k = chaveDia(x.dataHora); return k >= de && k <= hoje; });
+      return `<button type="button" data-gastos-de="${de}"><small>${titulo}</small><b>${brl(l.reduce((t, x) => t + (Number(x.valorTotal) || 0), 0))}</b><small class="n">${plural(l.length, '1 lançamento', '# lançamentos')}</small></button>`;
+    };
+    html += `<div class="secao">Gastos</div><div class="numeros toque" style="margin-top:0">${caixaGasto('Hoje', hoje)}${caixaGasto('Esta semana', segunda)}</div>`;
+    // quem usou o app por último, e em que versão está
+    const uso = (D.contas || []).filter(c => !c.excluido).map(c => {
+      const ap = (c.aparelhos || []).filter(a => a.conectado).sort((a, b) => (b.ultimoUso || 0) - (a.ultimoUso || 0))[0];
+      return { c, em: Math.max(c.ultimoAcesso || 0, (ap && ap.ultimoUso) || 0), v: ap ? parseFloat(ap.versaoApp) || 0 : 0 };
+    }).sort((a, b) => b.em - a.em);
+    html += '<div class="secao">Quem usou</div><div class="caixa quem-usou">' + (uso.length ? uso.slice(0, 8).map(u =>
+      `<button type="button" data-esp="pessoa" data-id="${esc(u.c.id)}"><span class="av">${esc(iniciais(u.c.nome).toUpperCase())}</span><span class="tx"><b>${esc(u.c.nome)}</b><small>${u.em ? quandoFrase(u.em) : 'ainda não usou'}</small></span>` +
+      (u.v >= 28 ? `<span class="tag-v">v${esc(String(u.v))}</span>` : u.v ? '<span class="tag-v antigo">app antigo</span>' : '') + '</button>').join('')
+      : '<p class="dica-txt">Nenhuma conta criada ainda.</p>') +
+      (uso.length > 8 ? `<button type="button" class="todos" data-esp="pessoas">Ver as ${uso.length} pessoas ›</button>` : '') + '</div>';
     $('inicio-corpo').innerHTML = html;
     seguirVinda(); // VX1
     lerVersoesDoSite(); // VX2
@@ -1131,16 +1257,17 @@ const ErrosApp = (() => {
     if (acaoInstalar(e)) return; // VX2.2
     if (e.target.closest('[data-ver-mudanca]')) { ir('mudanca'); return; } // v18
     if (e.target.closest('[data-ver-versoes]')) { ir('versoes'); return; } // VX2
-    const p = e.target.closest('[data-pend]');
-    if (p) {
-      const a = p.dataset.pend;
-      if (a === 'pessoas') irAba('pessoas');
-      else if (a === 'revisar') { Object.keys(F).forEach(k => { F[k] = ''; }); F.sit = 'revisar'; LANC_ABA = 'lista'; irAba('lanc'); }
-      else ir(a);
+    const x = e.target.closest('[data-esp]');
+    if (x) {
+      const para = x.dataset.esp;
+      if (para === 'codigo') { marcarCodigoMandado(x.dataset.id); setTimeout(() => { atualizarContadores(); if (TELA === 'inicio') redesenhar(); }, 1200); return; } // (o WhatsApp abre pelo próprio link)
+      if (para === 'pessoa') ir('pessoa', { id: x.dataset.id });
+      else if (RAIZES.includes(para)) irAba(para);
+      else ir(para);
       return;
     }
-    const pp = e.target.closest('[data-por-pessoa]');
-    if (pp) { Object.keys(F).forEach(k => { F[k] = ''; }); F.part = pp.dataset.porPessoa; LANC_ABA = 'lista'; irAba('lanc'); return; }
+    const gd = e.target.closest('[data-gastos-de]');
+    if (gd) { Object.keys(F).forEach(k => { F[k] = ''; }); F.de = gd.dataset.gastosDe; F.ate = chaveDia(Date.now()); LANC_ABA = 'lista'; irAba('lanc'); return; }
     if (e.target.closest('[data-acao="atualizar-app"]') && swEsperando) { pedimosAtualizacao = true; swEsperando.postMessage('atualizar'); }
   });
 
@@ -1226,17 +1353,18 @@ const ErrosApp = (() => {
     const fimEl = $('lanc-fim');
     if (!fimEl) return;
     if (!('IntersectionObserver' in window)) { while (maisLanc()) { /* tudo de uma vez */ } return; }
-    LL.obs = new IntersectionObserver((ents) => { if (ents.some(x => x.isIntersecting)) maisLanc(); }, { rootMargin: '1200px 0px' });
+    LL.obs = new IntersectionObserver((ents) => { if (ents.some(x => x.isIntersecting)) maisLanc(); }, { root: listaAoLado() ? $('tela-lanc') : null, rootMargin: '1200px 0px' });
     LL.obs.observe(fimEl);
   }
   /** Ao voltar para a lista: desenha os lotes até a posição em que a pessoa estava. */
   function lancAte(y) {
     let n = 0;
-    while (TELA === 'lanc' && $('lanc-fim') && document.documentElement.scrollHeight < y + window.innerHeight + 400 && n++ < 200) maisLanc();
+    const lado = listaAoLado(), c = lado ? $('tela-lanc') : document.documentElement, alto = lado ? c.clientHeight : window.innerHeight; // v21: ao lado, a rolagem é da própria lista
+    while ((lado || TELA === 'lanc') && $('lanc-fim') && c.scrollHeight < y + alto + 400 && n++ < 200) maisLanc();
   }
   function redesenharListaLanc() {
     const el = $('lanc-lista');
-    if (TELA !== 'lanc' || !el) return;
+    if ((TELA !== 'lanc' && !listaAoLado()) || !el) return;
     const resumo = LANC_ABA === 'resumo';
     const lista = filtrados(resumo);
     const total = lista.filter(l => !l.excluido).reduce((s, l) => s + (Number(l.valorTotal) || 0), 0);
@@ -1299,28 +1427,28 @@ const ErrosApp = (() => {
       return;
     }
     const g = t.closest('[data-gasto]');
-    if (g) { ir('gasto', { id: g.dataset.gasto }); return; }
+    if (g) { abrirDaLista('gasto', g.dataset.gasto); return; }
     const c = t.closest('[data-lanc]');
-    if (c) ir('lanc-ver', { id: c.dataset.lanc });
+    if (c) abrirDaLista('lanc-ver', c.dataset.lanc);
   });
   // v6: segurar um lançamento (ou um gasto 🚗 da lista): Editar / Excluir (ou Ver / Restaurar, se já foi excluído)
   aoSegurar($('lanc-corpo'), '[data-lanc], [data-gasto]', (c) => {
     if (c.dataset.gasto) {
       const r = registroPorId(c.dataset.gasto);
       if (!r) return;
-      if (r.excluido) { menuSegurar(c, [{ ic: '👁️', texto: 'Ver', acao: () => ir('gasto', { id: r.id }) }]); return; }
-      menuSegurar(c, [{ ic: '✏️', texto: 'Editar', acao: () => ir('gasto-editar', { id: r.id }) },
+      if (r.excluido) { menuSegurar(c, [{ ic: '👁️', texto: 'Ver', acao: () => abrirDaLista('gasto', r.id) }]); return; }
+      menuSegurar(c, [{ ic: '✏️', texto: 'Editar', acao: () => abrirDaLista('gasto-editar', r.id) },
         { ic: '🗑️', texto: 'Excluir', perigo: true, acao: () => excluirGasto(r.id) }]);
       return;
     }
     const l = lancPorId(c.dataset.lanc);
     if (!l) return;
     if (l.excluido) {
-      menuSegurar(c, [{ ic: '👁️', texto: 'Ver', acao: () => ir('lanc-ver', { id: l.id }) },
+      menuSegurar(c, [{ ic: '👁️', texto: 'Ver', acao: () => abrirDaLista('lanc-ver', l.id) },
         { ic: '♻️', texto: 'Restaurar', acao: async () => { if (await tentar(chamar('admRestaurar', l.id), 'Lançamento restaurado.')) await carregar(); } }]);
       return;
     }
-    menuSegurar(c, [{ ic: '✏️', texto: 'Editar', acao: () => ir('lanc-editar', { id: l.id }) },
+    menuSegurar(c, [{ ic: '✏️', texto: 'Editar', acao: () => abrirDaLista('lanc-editar', l.id) },
       { ic: '🗑️', texto: 'Excluir', perigo: true, acao: () => excluirLanc(l.id) }]);
   });
   function opcoesHtml(valores, atual, rotuloTodos) {
@@ -1401,18 +1529,20 @@ const ErrosApp = (() => {
         return `<div class="lin"><span>${q}${esc(i.nome || '(sem nome)')}${u}${i.auto ? ' <small class="dica-txt">🤖 incluído pelo app</small>' : ''}${Number(i.desconto) > 0 ? ` <small class="com-desc">🏷️ já com o desconto de ${brl(i.desconto)}</small>` : ''}</span><b>${i.valor != null ? brl(i.valor) : ''}</b></div>`;
       }).join('') + '</div>';
     }
-    html += `<div class="secao">${l.origem === 'arquivo' ? 'Arquivos' : 'Fotos e áudio'}</div>` + anexosHtml(arqs);
+    html += restoHtml(l.origem === 'arquivo' ? 'Arquivos' : 'Fotos e áudio', arqs);
     const podeLer = (l.status === 'aguardando_ia' || l.status === 'erro_ia') && !l.excluido &&
       arqs.some(a => (ehNota(l) ? (a.tipo === 'foto' || a.tipo === 'documento') : a.tipo === 'audio'));
     // v6: só para ver (o ✏️ no alto edita; o Excluir fica no menu de segurar e no fim da edição)
     if (l.excluido) html += '<div class="acoes um"><button class="botao primario" type="button" data-restaurar>Restaurar</button></div>';
     else if (podeLer) html += '<div class="acoes um"><button class="botao" type="button" data-ler>🤖 Ler agora</button></div>';
     else html += '<p class="ver-dica-adm">Para mudar, toque no ✏️ lá em cima.</p>';
-    $('lanc-ver-editar').classList.toggle('oculto', !!l.excluido);
-    $('lanc-ver-corpo').innerHTML = html;
+    ['lanc-ver-editar', 'lanc-ver-excluir'].forEach(b => $(b).classList.toggle('oculto', !!l.excluido));
+    $('lanc-ver-corpo').innerHTML = aoLadoHtml(html, arqs);
+    encherFotos($('lanc-ver-corpo')); // v21
     return true;
   };
-  $('lanc-ver-editar').onclick = () => { if (TELA === 'lanc-ver') ir('lanc-editar', { id: DADOS.id, deVer: true }); };
+  $('lanc-ver-editar').onclick = () => { if (TELA === 'lanc-ver') ir('lanc-editar', { id: DADOS.id, deVer: true, lista: DADOS.lista }); };
+  $('lanc-ver-excluir').onclick = async () => { if (TELA === 'lanc-ver' && await excluirLanc(DADOS.id)) voltar(); }; // v21: na tela larga, a lixeira fica no alto
   /** v6: excluir um lançamento (menu de segurar e fim da edição). Devolve true se excluiu. */
   async function excluirLanc(id) {
     const l = lancPorId(id);
@@ -1518,7 +1648,8 @@ const ErrosApp = (() => {
       '<p class="dica-txt" id="le-soma"></p>' +
       '<div class="acoes" style="margin:18px 0 10px"><button class="botao" type="button" data-voltar-form>Cancelar</button><button class="botao primario" type="button" id="le-salvar">Salvar</button></div>' +
       '<button class="botao perigo largo-adm" type="button" id="le-excluir">Excluir lançamento</button></div>';
-    $('lanc-editar-corpo').innerHTML = html;
+    $('lanc-editar-corpo').innerHTML = aoLadoHtml(html, D.arquivos[id] || []);
+    encherFotos($('lanc-editar-corpo')); // v21: conferindo com a nota ao lado
     EDIT = { id: l.id, orig: JSON.parse(JSON.stringify(l)), inicial: {} };
     travarBanco();
     somaItens();
@@ -1685,9 +1816,10 @@ function lerItensEd() {
     });
     pedS.forEach(p => {
       html += `<div class="pedido senha"><div class="t">🔑 ${esc(p.nome)} esqueceu a senha</div><div class="s">Código: <span class="codigo">${esc(p.codigo)}</span> · pediu ${quandoCurto(p.pedidoEm)}</div>` +
-        `<div class="bts"><a class="botao pequeno zap" target="_blank" rel="noopener" href="${esc(linkZap(p.whatsapp, textoCodigo(p)))}">Enviar pelo WhatsApp</a>` +
+        `<div class="bts"><a class="botao pequeno zap" data-mandar-codigo="${esc(p.contaId)}" target="_blank" rel="noopener" href="${esc(linkZap(p.whatsapp, textoCodigo(p)))}">Enviar pelo WhatsApp</a>` +
         `<button class="botao pequeno" type="button" data-cancelar-pedido="${esc(p.contaId)}">Cancelar pedido</button></div></div>`;
     });
+    const novas = new Set(contasNovas().map(c => c.id)); // v21
     const org = contas.find(c => c.organizador);
     if (contas.length && !org) html += '<div class="alerta-caixa laranja coluna" style="margin-top:12px"><span><b>Escolha a conta do organizador</b> (a sua): abra a conta e toque em <b>Tornar organizador</b>. O organizador recebe no app os pedidos de senha, e o WhatsApp dele aparece para quem esqueceu a senha.</span></div>';
     else if (org && !org.whatsapp) html += `<div class="alerta-caixa laranja" style="margin-top:12px"><span>A conta do organizador (${esc(org.nome)}) ainda não tem WhatsApp.</span></div>`;
@@ -1695,7 +1827,7 @@ function lerItensEd() {
     html += contas.length ? contas.map((c) => {
       const q = contagemDe(c); // v6: com os lançamentos dos veículos
       return `<div class="pessoa" data-pessoa="${esc(c.id)}"><div class="av">${esc(iniciais(c.nome).toUpperCase())}</div>` +
-        `<div style="min-width:0"><div class="n">${esc(c.nome)}${c.organizador ? '<span class="org">★ Organizador</span>' : ''}${ehTestador(c) && !c.organizador ? '<span class="org testa">🧪 Testa antes</span>' : ''}</div>` +
+        `<div style="min-width:0"><div class="n">${esc(c.nome)}${c.organizador ? '<span class="org">★ Organizador</span>' : ''}${novas.has(c.id) ? '<span class="org nova">nova</span>' : ''}${ehTestador(c) && !c.organizador ? '<span class="org testa">🧪 Testa antes</span>' : ''}</div>` +
         `<div class="s">${c.whatsapp ? esc(zapTexto(c.whatsapp)) : '<span style="color:var(--vermelho)">sem WhatsApp</span>'} · ${plural(c.aparelhos.filter(a => a.conectado).length, '1 celular', '# celulares')}</div>` +
         (q.partes ? `<div class="s conta">${q.partes}</div>` : '') + '</div>' +
         `<div class="d"><b>${q.total}</b>${q.total === 1 ? 'lançamento' : 'lançamentos'}</div></div>`;
@@ -1724,6 +1856,8 @@ function lerItensEd() {
     const t = e.target;
     const p = t.closest('[data-pessoa]');
     if (p) { ir('pessoa', { id: p.dataset.pessoa }); return; }
+    const mc = t.closest('[data-mandar-codigo]');
+    if (mc) { marcarCodigoMandado(mc.dataset.mandarCodigo); setTimeout(atualizarContadores, 1200); return; } // v21 (o WhatsApp abre pelo próprio link)
     if (t.closest('[data-copiar-convite]')) { copiar(linkConvite()); return; }
     if (t.closest('[data-qr-convite]')) { mostrarQrConvite(); return; } // v10
     if (t.closest('[data-ir-convite]')) { ir('convite'); return; }
@@ -1756,6 +1890,7 @@ function lerItensEd() {
   RENDER.pessoa = ({ id }) => {
     const c = contaPorId(id);
     if (!c || c.excluido) return false;
+    marcarContaVista(id); atualizarContadores(); // v21
     $('pessoa-titulo').textContent = c.nome;
     $('pessoa-sub').textContent = 'conta criada em ' + (c.criadaEm ? new Date(c.criadaEm).toLocaleDateString('pt-BR') : '—');
     const veics = (D.veiculos || []).filter(v => v.contaId === id && !v.excluido);
@@ -2216,18 +2351,19 @@ function lerItensEd() {
       (r.tipo === 'abastecimento' || r.tipo === 'manutencao' ? lin('Hodômetro', km(r.hodometro) || '—') : '') +
       (r.tipo === 'seguro' ? lin('Seguradora', esc(r.seguradora)) + lin('Apólice', esc(r.apolice)) + lin('Validade', r.validade ? dataDia(r.validade) : '') : '') +
       lin('Descrição', r.tipo !== 'abastecimento' ? esc(r.descricao) : esc(r.descricao)) +
-      lin('Pagamento', esc(r.formaPagamento)) + lin('Local', esc(r.local) + (r.lat != null ? ` · <a target="_blank" rel="noopener" href="${mapa(r.lat, r.lng)}">🗺️ mapa</a>` : '')) +
+      lin('Pagamento', esc([r.formaPagamento, r.banco].filter(Boolean).join(' · '))) + lin('Titular', esc(r.titular)) + lin('Local', esc(r.local) + (r.lat != null ? ` · <a target="_blank" rel="noopener" href="${mapa(r.lat, r.lng)}">🗺️ mapa</a>` : '')) +
       lin('Pneus trocados', r.tipo === 'manutencao' && r.pneus ? esc(textoPneus(r.pneus)) : '') + // v5
       lin('Conferir', naoCabe(r, v) ? `🔍 ${String(r.litros).replace('.', ',')} L não cabem no tanque (${String(v.tanque).replace('.', ',')} L)` : '') +
       lin('CNPJ da loja', r.cnpj ? esc(r.cnpj.replace(/^(\d{2})(\d{3})(\d{3})(\d{4})(\d{2})$/, '$1.$2.$3/$4-$5')) : '') +
       lin('Observação', esc(r.observacao)) + lin('Alterado em', dataHora(r.alteradoEm) + (r.alteradoPor ? ' por ' + esc(r.alteradoPor) : '')) + '</div>';
     if (r.tipo === 'manutencao') html += itensManHtml(r); // v4
-    html += '<div class="secao">Fotos e áudios</div>' + anexosHtml(D.arquivos[r.id] || []);
+    html += restoHtml('Fotos e áudios', D.arquivos[r.id] || []);
     html += r.excluido ? (r.excluidoCom ? '<p class="dica-txt" style="margin:14px">Este gasto foi excluído junto com o veículo ou a conta: ele volta ao restaurar.</p>'
       : '<div class="acoes um"><button class="botao primario" type="button" data-restaurar-gasto>Restaurar</button></div>')
       : '<p class="ver-dica-adm">Para mudar, toque no ✏️ lá em cima.</p>'; // v6
-    $('gasto-editar-btn').classList.toggle('oculto', !!r.excluido);
-    $('gasto-corpo').innerHTML = html;
+    ['gasto-editar-btn', 'gasto-excluir'].forEach(b => $(b).classList.toggle('oculto', !!r.excluido));
+    $('gasto-corpo').innerHTML = aoLadoHtml(html, D.arquivos[r.id] || []);
+    encherFotos($('gasto-corpo')); // v21
     return true;
   };
   $('gasto-corpo').addEventListener('click', async (e) => {
@@ -2239,7 +2375,8 @@ function lerItensEd() {
     }
   });
 
-  $('gasto-editar-btn').onclick = () => { if (TELA === 'gasto') ir('gasto-editar', { id: DADOS.id, deVer: true }); };
+  $('gasto-editar-btn').onclick = () => { if (TELA === 'gasto') ir('gasto-editar', { id: DADOS.id, deVer: true, lista: DADOS.lista }); };
+  $('gasto-excluir').onclick = async () => { if (TELA === 'gasto' && await excluirGasto(DADOS.id)) voltar(); }; // v21
 
   // ---------------- Gasto do veículo (editar) ----------------
   RENDER['gasto-editar'] = ({ id }) => {
@@ -2256,7 +2393,8 @@ function lerItensEd() {
     let html = '<div class="conteudo-adm"><p class="dica-txt">A mudança chega aos celulares na próxima sincronização.</p>' +
       `<div class="grade2"><div><label for="ge-data">Data</label><input type="date" id="ge-data" value="${esc(r.data || '')}"></div>` +
       (gal ? '<div></div>' : `<div><label for="ge-valor">Valor (R$)</label><input id="ge-valor" inputmode="decimal" data-num="2" value="${valorTexto(r.valor)}"></div>`) + '</div>';
-    if (!gal) html += `<label for="ge-pag">Forma de pagamento</label>${selectHtml('ge-pag', meios, r.formaPagamento)}`;
+    if (!gal) html += `<label for="ge-pag">Forma de pagamento</label>${selectHtml('ge-pag', meios, r.formaPagamento)}` +
+      `<div class="grade2"><div><label for="ge-banco">Banco/conta</label><input id="ge-banco" value="${esc(r.banco || '')}"></div><div><label for="ge-titular">Titular</label><input id="ge-titular" value="${esc(r.titular || '')}"></div></div>`; // v21
     if (ab) {
       html += `<label for="ge-comb">Combustível</label>${selectHtml('ge-comb', COMBUSTIVEIS, r.combustivel)}` +
         `<div class="grade2"><div><label for="ge-preco">Valor do litro</label><input id="ge-preco" inputmode="decimal" data-num="3" value="${num(r.precoLitro)}"></div>` +
@@ -2276,15 +2414,23 @@ function lerItensEd() {
       (ab && Number(r.desconto) > 0 ? `<p class="dica-txt">O valor é o valor pago (já com o desconto de ${brl(r.desconto)}).</p>` : '') +
       '<div class="acoes" style="margin:18px 0 10px"><button class="botao" type="button" data-voltar-form>Cancelar</button><button class="botao primario" type="button" id="ge-salvar">Salvar</button></div>' +
       '<button class="botao perigo largo-adm" type="button" id="ge-excluir">Excluir ' + esc(t[1].toLowerCase()) + '</button></div>';
-    $('gasto-editar-corpo').innerHTML = html;
+    $('gasto-editar-corpo').innerHTML = aoLadoHtml(html, D.arquivos[r.id] || []);
+    encherFotos($('gasto-editar-corpo')); // v21
+    travarBancoGasto();
     EDIT = { id: r.id, orig: r, inicial: lerGastoEd() }; // v17
     vigiarSalvar($('gasto-editar-corpo'), $('ge-salvar')); // v7
     return true;
   };
+  function travarBancoGasto() { // v21: em dinheiro não tem banco (como no lançamento)
+    const m = $('ge-pag');
+    if (!m) return;
+    ['ge-banco', 'ge-titular'].forEach((k) => { $(k).disabled = ehDinheiro(m.value); if (ehDinheiro(m.value)) $(k).value = ''; });
+  }
+  $('gasto-editar-corpo').addEventListener('change', (e) => { if (e.target.id === 'ge-pag') travarBancoGasto(); });
   function lerGastoEd() {
     const q = $;
     const d = { data: q('ge-data').value, descricao: q('ge-desc').value, local: q('ge-local').value, status: q('ge-sit').value };
-    if (q('ge-valor')) { d.valor = lerValor(q('ge-valor').value); d.formaPagamento = q('ge-pag').value; }
+    if (q('ge-valor')) { d.valor = lerValor(q('ge-valor').value); d.formaPagamento = q('ge-pag').value; d.banco = ehDinheiro(d.formaPagamento) ? '' : q('ge-banco').value.trim(); d.titular = ehDinheiro(d.formaPagamento) ? '' : q('ge-titular').value.trim(); }
     if (q('ge-comb')) { d.combustivel = q('ge-comb').value; d.precoLitro = lerNumero(q('ge-preco').value); d.litros = lerNumero(q('ge-litros').value); d.tanqueCheio = q('ge-cheio').checked; }
     if (q('ge-km')) d.hodometro = lerNumero(q('ge-km').value.replace(/\./g, ''));
     if (q('ge-seguradora')) { d.seguradora = q('ge-seguradora').value; d.apolice = q('ge-apolice').value; d.validade = q('ge-validade').value; }
@@ -2313,7 +2459,8 @@ function lerItensEd() {
       `<button type="button" data-ir="lixo"><span class="ic">🗑️</span>Excluídos<span class="x">${prox != null ? '⏳ próximo em ' + plural(prox, '1 dia', '# dias') : 'vazio'} ${badge(lixo.length)}</span></button>` +
       `<button type="button" data-ir="melh"><span class="ic">🐞</span>Melhorias<span class="x">${melh ? '' : 'nada novo'} ${badge(melh)}</span></button>` +
       `<button type="button" data-ir="ia"><span class="ic">🤖</span>IA<span class="x">${fila ? plural(fila, '1 na fila', '# na fila') : 'fila vazia'}</span></button>` +
-      `<button type="button" data-ir="avisos"><span class="ic">🔔</span>Avisos no celular<span class="x">${AV.ligadoAqui ? 'ligado neste celular' : 'pedidos, senhas e cadastros'}</span></button></div>` +
+      `<button type="button" data-ir="avisos"><span class="ic">🔔</span>Avisos no celular<span class="x">${AV.ligadoAqui ? 'ligado neste celular' : 'pedidos, senhas e cadastros'}</span></button>` +
+      '<button type="button" data-baixar-excel><span class="ic">📊</span>Baixar tudo em Excel<span class="x">›</span></button></div>' + // v21
       '<div class="secao">Configurar</div><div class="menu-lista">' +
       '<button type="button" data-ir="listas"><span class="ic">🏷️</span>Listas<span class="x">categorias e pagamentos</span></button>' +
       '<button type="button" data-ir="convite"><span class="ic">🔗</span>Link de convite<span class="x">›</span></button>' +
@@ -2323,8 +2470,9 @@ function lerItensEd() {
       // v16: a biometria deste celular fica aqui (antes era a seção "Segurança", lá em cima)
       (Digital.celular() && Digital.disponivelCache !== false ? '<button type="button" data-digital><span class="ic">🔐</span>Entrar com a biometria' +
         `<span class="x">neste celular <span class="interruptor${Digital.ligada() ? ' on' : ''}" role="switch" aria-checked="${Digital.ligada()}"></span></span></button>` : '') + '</div>' +
-      // v10: "Tamanho de tudo" (só no computador)
-      (ehPC() ? `<div class="secao">Neste computador</div><div class="menu-lista"><button type="button" data-tamanho><span class="ic">🔍</span>Tamanho de tudo<span class="x">${tamanhoAtual()}%</span></button></div>` : '') +
+      // v31: a cor do Administrador (cor.js); v10: "Tamanho de tudo" (só no computador)
+      `<div class="secao">Neste ${ehPC() ? 'computador' : 'celular'}</div><div class="menu-lista"><button type="button" data-cor-adm><span class="ic">🎨</span>Cor do app<span class="x">${Cor.nome()}</span></button>` +
+      (ehPC() ? `<button type="button" data-tamanho><span class="ic">🔍</span>Tamanho de tudo<span class="x">${tamanhoAtual()}%</span></button>` : '') + '</div>' +
       `<div class="secao">${Base.novo() ? 'Onde tudo fica guardado' : 'Google'}</div><div class="menu-lista">` +
       `<a target="_blank" rel="noopener" href="${esc(INFO.urlPlanilha || '#')}"><span class="ic">${Base.novo() ? '🗄️' : '📊'}</span>${Base.novo() ? 'Abrir o banco de dados (Supabase)' : 'Abrir a planilha'}<span class="x">↗</span></a>` +
       `<a target="_blank" rel="noopener" href="${esc(INFO.urlPasta || '#')}"><span class="ic">${Base.novo() ? '📷' : '📁'}</span>${Base.novo() ? 'Abrir as fotos (Backblaze)' : 'Abrir a pasta no Drive'}<span class="x">↗</span></a></div>` +
@@ -2736,6 +2884,8 @@ function lerItensEd() {
     const b = e.target.closest('[data-ir]');
     if (b) { ir(b.dataset.ir); return; }
     if (e.target.closest('[data-tamanho]')) { janelaTamanho(); return; } // v10
+    if (e.target.closest('[data-baixar-excel]')) { janelaExcel(); return; } // v21
+    if (e.target.closest('[data-cor-adm]')) { janelaCor(); return; } // v31
     if (e.target.closest('[data-digital]')) {
       if (Digital.ligada()) {
         if (!(await confirmar('Desligar a biometria neste celular? Ao abrir o app, vai pedir a senha do painel.', 'Desligar'))) return;
@@ -2753,6 +2903,145 @@ function lerItensEd() {
   });
 
   // ------------------------------------------------------------------
+  //  v21: BAIXAR TUDO EM EXCEL (Mais › Cuidar). O arquivo é montado aqui mesmo, com o que o Administrador já carregou.
+  // ------------------------------------------------------------------
+  const donoXl = (l) => l.contaId || (l.registro && l.registro.contaId) || 'nome:' + chaveNome(l.participante);
+  /** Quem dá para escolher: as contas e quem lançou sem conta. */
+  function pessoasXl() {
+    const m = {};
+    (D.contas || []).filter(c => !c.excluido).forEach(c => { m[c.id] = c.nome; });
+    todosLancamentos().forEach(l => { if (!l.excluido && !m[donoXl(l)]) m[donoXl(l)] = l.participante || 'Sem nome'; });
+    const l = Object.keys(m).map(id => ({ id, nome: m[id] })).sort((a, b) => a.nome.localeCompare(b.nome, 'pt-BR'));
+    l.forEach(p => { p.curto = l.filter(x => primeiroNome(x.nome) === primeiroNome(p.nome)).length > 1 ? p.nome : primeiroNome(p.nome); });
+    return l;
+  }
+  /** O período escolhido: { de, ate } ('' = sem limite). */
+  function periodoXl(E) {
+    const h = new Date(), a = h.getFullYear(), m = String(h.getMonth() + 1).padStart(2, '0');
+    return E.quando === 'ano' ? { de: a + '-01-01', ate: a + '-12-31' } : E.quando === 'mes' ? { de: `${a}-${m}-01`, ate: `${a}-${m}-${new Date(a, h.getMonth() + 1, 0).getDate()}` } : E.quando === 'escolher' ? { de: E.de, ate: E.ate } : { de: '', ate: '' };
+  }
+  function escolhidosXl(E) {
+    const { de, ate } = periodoXl(E);
+    return todosLancamentos().filter(l => {
+      if (l.excluido || (E.quem.length && !E.quem.includes(donoXl(l)))) return false;
+      if (!de && !ate) return true;
+      const k = l.registro ? l.registro.data : l.dataHora ? chaveDia(l.dataHora) : '';
+      return !!k && (!de || k >= de) && (!ate || k <= ate);
+    }).sort((a, b) => (b.dataHora || 0) - (a.dataHora || 0));
+  }
+  function nomeArquivoXl(E, pessoas) {
+    const hoje = chaveDia(Date.now()), { de, ate } = periodoXl(E);
+    const quando = E.quando === 'ano' ? de.slice(0, 4) : E.quando === 'mes' ? de.slice(0, 7) : E.quando === 'escolher' ? [de, ate].filter(Boolean).join('_a_') : 'tudo_' + hoje;
+    const quem = pessoas.filter(p => E.quem.includes(p.id)).map(p => semAcento(p.curto).replace(/[^A-Za-z0-9]+/g, '_')).slice(0, 3).join('_');
+    return `Controle_de_Gastos_${quando}${quem ? '_' + quem : ''}.xlsx`;
+  }
+  /** As abas do arquivo. */
+  function abasXl(E, pessoas) {
+    const L = escolhidosXl(E), nome = {}, abas = [];
+    pessoas.forEach(p => { nome[p.id] = p.nome; });
+    const quem = (l) => nome[donoXl(l)] || l.participante || 'Sem nome', dia = (iso) => (iso ? new Date(iso + 'T12:00:00') : null), so = (d) => (d ? new Date(d.getFullYear(), d.getMonth(), d.getDate()) : null);
+    const data = (l) => so(l.registro && l.registro.data ? dia(l.registro.data) : l.dataHora ? new Date(l.dataHora) : null);
+    const hora1 = (l) => { if (!l.dataHora || (l.registro && !(l.registro.criadoEm && chaveDia(l.registro.criadoEm) === l.registro.data))) return null; const d = new Date(l.dataHora); return (d.getHours() * 60 + d.getMinutes()) / 1440; };
+    const descr = (l) => l.descricao || (l.itens || []).map(i => i.nome).filter(Boolean).join(', ') || (l.status === 'aguardando_ia' ? '(aguardando leitura)' : l.status === 'erro_ia' ? '(não lido)' : '');
+    const val = (v) => (v == null || v === '' ? null : Math.round(Number(v) * 100) / 100), num = (v) => (v == null || v === '' ? null : Number(v));
+    const soma = (l) => Math.round(l.reduce((t, x) => t + (Number(x.valorTotal) || 0), 0) * 100) / 100;
+
+    if (E.resumo) {
+      const ids = [...new Set(L.map(donoXl))].map(id => ({ id, nome: nome[id] || 'Sem nome', l: L.filter(x => donoXl(x) === id) })).sort((a, b) => soma(b.l) - soma(a.l)), total = soma(L);
+      const datas = L.map(data).filter(Boolean).sort((a, b) => a - b), dt = (d) => d.toLocaleDateString('pt-BR');
+      const lin = [[{ v: 'Controle de Gastos', s: 'titulo' }],
+        [{ v: (datas.length ? `De ${dt(datas[0])} a ${dt(datas[datas.length - 1])}` : 'Nada lançado') + (E.quem.length ? ' · só de ' + pessoas.filter(p => E.quem.includes(p.id)).map(p => p.nome).join(', ') : ' · de todas as pessoas'), s: 'sub' }],
+        [{ v: `Feito em ${new Date().toLocaleDateString('pt-BR')} às ${hora(Date.now())}`, s: 'sub' }], [],
+        [{ v: 'Total gasto', s: 'negrito' }, { v: total, s: 'dinheiroNegrito' }], [{ v: 'Lançamentos', s: 'negrito' }, { v: L.length, s: 'inteiro' }]];
+      const quadro = (titulo, primeira, grupos) => {
+        lin.push([], [{ v: titulo, s: 'secao' }], [{ v: primeira, s: 'cab' }].concat(ids.map(p => ({ v: p.nome, s: 'cabNum' })), { v: 'Total (R$)', s: 'cabNum' }, { v: 'Do total', s: 'cabNum' }));
+        grupos.forEach(g => lin.push([{ v: g.v, s: g.s }].concat(ids.map(p => ({ v: soma(p.l.filter(g.f)) || null, s: 'dinheiro' })), { v: soma(L.filter(g.f)), s: 'dinheiroNegrito' }, { v: total ? soma(L.filter(g.f)) / total : null, s: 'pct' })));
+        lin.push([{ v: 'Total', s: 'total' }].concat(ids.map(p => ({ v: soma(p.l), s: 'totalNum' })), { v: total, s: 'totalNum' }, { v: total ? 1 : null, s: 'totalPct' }));
+      };
+      const mes = (l) => { const d = data(l); return d ? d.getFullYear() * 12 + d.getMonth() : -1; }, cat = (l) => l.categoria || 'Sem categoria';
+      quadro('Por mês e pessoa', 'Mês', [...new Set(L.map(mes))].sort((a, b) => b - a).map(m => ({ v: m < 0 ? 'Sem data' : new Date(Math.floor(m / 12), m % 12, 1), s: m < 0 ? 'texto' : 'mes', f: (l) => mes(l) === m })));
+      quadro('Por categoria e pessoa', 'Categoria', [...new Set(L.map(cat))].map(c => ({ v: c, s: 'texto', f: (l) => cat(l) === c })).sort((a, b) => soma(L.filter(b.f)) - soma(L.filter(a.f))));
+      if (L.some(l => l.registro)) lin.push([], [{ v: 'Os gastos dos veículos já estão somados aqui: os abastecimentos em Combustível e o resto em Veículo.', s: 'sub' }]);
+      abas.push({ nome: 'Resumo', livre: lin, larguras: [26].concat(ids.map(p => Math.min(26, Math.max(15, p.nome.length + 3))), 15, 10) });
+    }
+    if (E.lanc) {
+      abas.push({ nome: 'Lançamentos', colunas: [{ t: 'Data', tipo: 'data' }, { t: 'Hora', tipo: 'hora' }, { t: 'Quem' }, { t: 'Descrição' }, { t: 'Categoria' }, { t: 'Pagamento' }, { t: 'Cartão' }, { t: 'Valor (R$)', tipo: 'dinheiro' }, { t: 'Titular' }, { t: 'Estabelecimento' }, { t: 'Endereço', max: 60 }],
+        linhas: L.map(l => [data(l), hora1(l), quem(l), descr(l), l.categoria, l.meioPagamento, l.banco, val(l.valorTotal), l.titular, l.registro ? l.registro.local : l.estabelecimento, l.registro ? '' : l.endereco]) });
+    }
+    if (E.itens) {
+      const lin = [];
+      L.forEach(l => (l.itens || []).forEach(i => { if (i.nome || i.valor != null) lin.push([data(l), quem(l), descr(l), i.nome || (Number(i.valor) < 0 ? 'Desconto' : '(sem nome)'), num(i.qtd), i.qtd == null ? '' : i.unidade || 'un', val(i.unitario), val(i.valor)]); }));
+      abas.push({ nome: 'Itens das notas', colunas: [{ t: 'Data', tipo: 'data' }, { t: 'Quem' }, { t: 'Compra' }, { t: 'Item' }, { t: 'Quantidade', tipo: 'litro' }, { t: 'Unidade' }, { t: 'Preço (R$)', tipo: 'dinheiro' }, { t: 'Valor (R$)', tipo: 'dinheiro' }], linhas: lin });
+    }
+    if (E.veic) {
+      const V = L.filter(l => l.registro), det = (r) => (r.tipo === 'manutencao' ? [nomeManutencao(r), (r.itens || []).filter(i => i.nome).map(i => i.nome + (i.valor != null ? ` (${brl(i.valor)})` : '')).join(', ')].filter((x, i, a) => x && a.indexOf(x) === i).join(': ')
+        : r.tipo === 'seguro' ? [r.seguradora, r.apolice ? 'apólice ' + r.apolice : '', r.validade ? 'até ' + dataDia(r.validade) : '', r.descricao].filter(Boolean).join(' · ') : String(r.descricao || ''));
+      abas.push({ nome: 'Veículos', colunas: [{ t: 'Data', tipo: 'data' }, { t: 'Quem' }, { t: 'Veículo' }, { t: 'Placa' }, { t: 'Tipo' }, { t: 'Descrição', max: 60 }, { t: 'Combustível' }, { t: 'Litros', tipo: 'litro' }, { t: 'Preço do litro', tipo: 'litro' }, { t: 'Hodômetro (km)', tipo: 'inteiro' }, { t: 'Local' }, { t: 'Pagamento' }, { t: 'Cartão' }, { t: 'Valor (R$)', tipo: 'dinheiro' }],
+        linhas: V.map(l => { const r = l.registro, v = veiculoPorId(r.veiculoId) || {}; return [data(l), quem(l), v.modelo, v.placa, (TIPO_REG[r.tipo] || ['', r.tipo])[1], det(r), r.combustivel, num(r.litros), num(r.precoLitro), num(r.hodometro), r.local, r.formaPagamento, r.banco, val(r.valor)]; }) });
+    }
+    abas.push({ nome: 'Pessoas', colunas: [{ t: 'Nome' }, { t: 'WhatsApp' }, { t: 'E-mail' }, { t: 'Conta criada em', tipo: 'data' }, { t: 'Usou por último', tipo: 'momento' }, { t: 'Lançamentos', tipo: 'inteiro' }, { t: 'Total (R$)', tipo: 'dinheiro' }],
+      linhas: pessoas.filter(p => !E.quem.length || E.quem.includes(p.id)).map(p => { const c = contaPorId(p.id) || {}, l = L.filter(x => donoXl(x) === p.id); return [p.nome, c.whatsapp ? zapTexto(c.whatsapp) : '', c.email, c.criadaEm ? so(new Date(c.criadaEm)) : null, c.ultimoAcesso ? new Date(c.ultimoAcesso) : null, l.length, soma(l)]; }) });
+    return abas;
+  }
+  function baixarBlob(blob, nome) {
+    const url = URL.createObjectURL(blob), a = document.createElement('a');
+    a.href = url; a.download = nome;
+    document.body.appendChild(a); a.click(); a.remove();
+    setTimeout(() => URL.revokeObjectURL(url), 60000);
+  }
+  function janelaExcel() {
+    const E = { quando: 'tudo', de: '', ate: '', quem: [], resumo: true, lanc: true, itens: true, veic: true }, pessoas = pessoasXl(), hoje = chaveDia(Date.now());
+    const caixa = (k, t, d) => `<label class="xl-op"><input type="checkbox" data-xl="${k}" checked><span><b>${t}</b><small>${d}</small></span></label>`;
+    const j = abrirJanela('<h3>Baixar em Excel</h3><p class="xl-sub">Já vem tudo marcado. Mude só se quiser menos.</p><div class="xl-rot">De quando</div><div class="xl-chips" data-xl-quando>' +
+      [['tudo', 'Tudo'], ['ano', 'Este ano'], ['mes', 'Este mês'], ['escolher', 'Escolher']].map(([k, n]) => `<button type="button" class="chip" data-k="${k}">${n}</button>`).join('') + '</div>' +
+      `<div class="grade2 oculto" data-xl-datas><div><label for="xl-de">De</label><input type="date" id="xl-de" max="${hoje}"></div><div><label for="xl-ate">Até</label><input type="date" id="xl-ate" value="${hoje}"></div></div>` +
+      '<div class="xl-rot">De quem</div><div class="xl-chips" data-xl-quem><button type="button" class="chip" data-k="">Todos</button>' + pessoas.map(p => `<button type="button" class="chip" data-k="${esc(p.id)}">${esc(p.curto)}</button>`).join('') + '</div>' +
+      '<div class="xl-rot">O que vai no arquivo</div>' + caixa('resumo', 'Resumo', 'total por pessoa, mês e categoria') + caixa('lanc', 'Lançamentos', 'um por linha: data, valor, cartão e quem lançou') + caixa('itens', 'Itens das notas', 'cada produto, com o preço') + caixa('veic', 'Veículos', 'abastecimentos, manutenções e impostos') +
+      '<p class="xl-conta" data-xl-conta></p><button class="botao primario grande" type="button" data-xl-baixar>Baixar o Excel</button>', { deBaixo: true });
+    const q = (x) => j.querySelector(x), bt = q('[data-xl-baixar]');
+    const pintar = () => {
+      j.querySelectorAll('[data-xl-quando] .chip').forEach(b => { const on = b.dataset.k === E.quando; b.classList.toggle('on', on); b.setAttribute('aria-pressed', on); });
+      j.querySelectorAll('[data-xl-quem] .chip').forEach(b => { const on = b.dataset.k ? E.quem.includes(b.dataset.k) : !E.quem.length; b.classList.toggle('on', on); b.setAttribute('aria-pressed', on); });
+      q('[data-xl-datas]').classList.toggle('oculto', E.quando !== 'escolher');
+      const L = escolhidosXl(E), v = L.filter(l => l.registro).length, n = new Set(L.map(donoXl)).size, algum = E.resumo || E.lanc || E.itens || E.veic, trocado = E.quando === 'escolher' && E.de && E.ate && E.de > E.ate;
+      q('[data-xl-conta]').textContent = trocado ? 'A data "De" está depois da data "Até".' : !algum ? 'Marque pelo menos uma parte.' : !L.length ? 'Nada lançado com essas escolhas.' : plural(L.length, '1 lançamento', '# lançamentos') + (v ? ` (${plural(v, '1 é de veículo', '# são de veículos')})` : '') + ' · ' + plural(n, '1 pessoa', '# pessoas');
+      bt.disabled = !algum || !L.length || !!trocado;
+    };
+    j.addEventListener('click', async (e) => {
+      const b = e.target.closest('.chip');
+      if (b && b.closest('[data-xl-quando]')) { E.quando = b.dataset.k; E.de = q('#xl-de').value; E.ate = q('#xl-ate').value; pintar(); return; }
+      if (b && b.closest('[data-xl-quem]')) { const k = b.dataset.k; E.quem = !k ? [] : E.quem.includes(k) ? E.quem.filter(x => x !== k) : E.quem.concat(k); if (E.quem.length === pessoas.length) E.quem = []; pintar(); return; }
+      if (e.target === bt) {
+        bt.disabled = true; bt.textContent = 'Montando…';
+        try {
+          const nome = nomeArquivoXl(E, pessoas), abas = abasXl(E, pessoas), blob = await Excel.criar(abas);
+          if (!j.isConnected) return; // fechou antes de terminar
+          baixarBlob(blob, nome);
+          excelPronto(j, blob, nome, abas.length);
+        } catch (err) { console.error(err); bt.textContent = 'Baixar o Excel'; bt.disabled = false; aviso('Não deu para montar o arquivo: ' + erroMsg(err), 5000); }
+      }
+    });
+    j.addEventListener('change', (e) => {
+      if (e.target.dataset.xl) E[e.target.dataset.xl] = e.target.checked;
+      if (e.target.id === 'xl-de' || e.target.id === 'xl-ate') { E.de = q('#xl-de').value; E.ate = q('#xl-ate').value; }
+      pintar();
+    });
+    pintar();
+  }
+  function excelPronto(j, blob, nome, abas) {
+    const arq = new File([blob], nome, { type: blob.type });
+    let manda = false;
+    try { manda = !ehPC() && !!navigator.canShare && navigator.canShare({ files: [arq] }); } catch (e) { manda = false; }
+    j.innerHTML = (j.querySelector('.puxador-adm') ? '<div class="puxador-adm" aria-hidden="true"></div>' : '') + '<div class="xl-ok">📊</div><h3 class="xl-centro">Está pronto!</h3><p class="xl-centro xl-sub">O arquivo foi para a pasta <b>Downloads</b>.</p>' +
+      `<div class="xl-arq"><span>XLSX</span><div><b>${esc(nome)}</b><small>${plural(abas, '1 aba', '# abas')} · ${tam(blob.size)}</small></div></div>` +
+      (manda ? '<button class="botao grande" type="button" data-xl-mandar>Mandar para alguém</button>' : '') + '<button class="botao grande" type="button" data-xl-de-novo>Baixar de novo</button><button class="botao primario grande" type="button" data-xl-fechar>Fechar</button>';
+    j.scrollTop = 0;
+    j.querySelector('[data-xl-fechar]').onclick = () => fecharJanela();
+    j.querySelector('[data-xl-de-novo]').onclick = () => baixarBlob(blob, nome);
+    if (manda) j.querySelector('[data-xl-mandar]').onclick = async () => { try { await navigator.share({ files: [arq], title: 'Controle de Gastos' }); } catch (e) { if (!e || e.name !== 'AbortError') aviso('Não deu para abrir a lista do celular. O arquivo está em Downloads.', 5000); } };
+  }
+
+  // ------------------------------------------------------------------
   //  v10: "Tamanho de tudo" (só no computador): aumenta letras, ícones e botões (monitores grandes, 4K).
   //  Cada computador guarda o seu. É um zoom (CSS) no app inteiro; o index.html aplica antes de desenhar.
   // ------------------------------------------------------------------
@@ -2766,7 +3055,14 @@ function lerItensEd() {
   /** O fator do zoom agora (1 = 100%). No celular, sempre 1. */
   function zoomAtual() { return ehPC() ? tamanhoAtual() / 100 : 1; }
   /** Largura de computador: a lateral aparece quando cabe (largura da janela ÷ zoom ≥ 900). */
-  function atualizarLargo() { document.documentElement.classList.toggle('largo', window.innerWidth / zoomAtual() >= 900); }
+  function atualizarLargo() {
+    const h = document.documentElement, z = zoomAtual(), w = window.innerWidth / z, eram = duas();
+    h.classList.toggle('largo', w >= 900);
+    h.classList.toggle('duas', w >= 1180); // v21: duas colunas nos Lançamentos
+    h.style.setProperty('--lista', Math.round(Math.min(430, Math.max(340, (w - 230) * .38))) + 'px');
+    h.style.setProperty('--alto', Math.round(window.innerHeight / z) + 'px'); // (o 100vh não acompanha o "Tamanho de tudo")
+    if (eram !== duas() && D && TELA !== 'entrar') redesenhar();
+  }
   function aplicarTamanho(z) {
     if (!NIVEIS_TAMANHO.includes(z)) z = 100;
     const y = window.scrollY / zoomAtual();
@@ -2783,6 +3079,12 @@ function lerItensEd() {
   function passoTamanho(dir) {
     const i = NIVEIS_TAMANHO.indexOf(tamanhoAtual());
     aplicarTamanho(NIVEIS_TAMANHO[Math.max(0, Math.min(NIVEIS_TAMANHO.length - 1, i + dir))]);
+  }
+  /** v31: Padrão do celular, Claro, Escuro ou Azul (a escolha do Administrador é separada da do app). */
+  function janelaCor() {
+    const j = abrirJanela(Cor.folhaHtml() + '<button type="button" class="botao primario largo-adm" data-cpronto>Pronto</button>', { deBaixo: true });
+    Cor.ligar(() => { const x = document.querySelector('#mais-corpo [data-cor-adm] .x'); if (x) x.textContent = Cor.nome(); });
+    j.addEventListener('click', (e) => { if (e.target.closest('[data-cpronto]')) fecharJanela(); });
   }
   function janelaTamanho() {
     const z = tamanhoAtual();
@@ -3269,7 +3571,7 @@ function lerItensEd() {
     const linhaV = (t, l) => `<div class="lin"><span><b>${esc(t)}</b></span><span style="text-align:right">${nomes(l)}</span></div>`;
     const antiga = (k) => (Base.teste ? !/^x/.test(k) : /^\d/.test(k) && Number(k) < 28), deAntes = Object.keys(por).filter(antiga), ks = Object.keys(por).filter(k => !antiga(k)).sort((a, b) => (SITE ? SITE.lista.findIndex(x => x.v === b) - SITE.lista.findIndex(x => x.v === a) : 0) || (a < b ? 1 : -1));
     if (ks.length || deAntes.length) html += '<div class="caixa"><h4>Quem está em cada versão</h4>' + ks.map(k => linhaV(nomeDaPasta(k), por[k])).join('') + (deAntes.length ? linhaV(Base.teste ? 'App de sempre' : 'App antigo', [].concat(...deAntes.map(k => por[k]))) : '') + '</div>';
-    html += '<div class="caixa"><h4>Como funciona</h4><p class="dica-txt">1. Você sobe a versão nova no GitHub. Ela chega só para quem testa.<br>2. Deu tudo certo? Toque em <b>Liberar para todos</b>: o aviso aparece para cada um.<br>3. Deu problema? Toque em <b>Tirar do teste</b>: quem testava volta para a versão de antes. O que foi lançado não se perde.</p></div>';
+    html += '<div class="caixa"><h4>Como funciona</h4><p class="dica-txt">1. A versão nova entra sozinha, sem você subir nada. Se você quiser, ela chega antes só para quem testa.<br>2. Deu tudo certo? Toque em <b>Liberar para todos</b>: o aviso aparece para cada um.<br>3. Deu problema? Toque em <b>Tirar do teste</b>: quem testava volta para a versão de antes. O que foi lançado não se perde.</p></div>';
     $('versoes-corpo').innerHTML = html;
   };
   async function marcarTestador(c) {

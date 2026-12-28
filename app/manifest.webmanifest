@@ -34,5 +34,64 @@
       "type": "image/png",
       "purpose": "maskable"
     }
+  ],
+  "shortcuts": [
+    {
+      "name": "Foto da nota",
+      "short_name": "Foto da nota",
+      "description": "Fotografar a nota ou o cupom",
+      "url": "./?atalho=foto",
+      "icons": [
+        {
+          "src": "icones/atalho-foto-192.png",
+          "sizes": "192x192",
+          "type": "image/png"
+        },
+        {
+          "src": "icones/atalho-foto-maskable-192.png",
+          "sizes": "192x192",
+          "type": "image/png",
+          "purpose": "maskable"
+        }
+      ]
+    },
+    {
+      "name": "Falar o gasto",
+      "short_name": "Falar o gasto",
+      "description": "Contar o gasto falando",
+      "url": "./?atalho=voz",
+      "icons": [
+        {
+          "src": "icones/atalho-voz-192.png",
+          "sizes": "192x192",
+          "type": "image/png"
+        },
+        {
+          "src": "icones/atalho-voz-maskable-192.png",
+          "sizes": "192x192",
+          "type": "image/png",
+          "purpose": "maskable"
+        }
+      ]
+    },
+    {
+      "name": "Abastecer",
+      "short_name": "Abastecer",
+      "description": "Lançar um abastecimento",
+      "url": "./?atalho=abastecer",
+      "icons": [
+        {
+          "src": "icones/atalho-abastecer-192.png",
+          "sizes": "192x192",
+          "type": "image/png"
+        },
+        {
+          "src": "icones/atalho-abastecer-maskable-192.png",
+          "sizes": "192x192",
+          "type": "image/png",
+          "purpose": "maskable"
+        }
+      ]
+    }
   ]
 }

@@ -9,6 +9,8 @@
   <link rel="manifest" href="manifest.webmanifest">
   <link rel="icon" href="icones/icone-192.png">
   <link rel="apple-touch-icon" href="icones/icone-192.png">
+  <script src="cor.js" data-chave="adm_cor"></script> <!-- v31: a cor, antes de a página aparecer -->
+  <link rel="stylesheet" href="cores.css">
   <link rel="stylesheet" href="estilo.css">
   <link rel="stylesheet" href="rel/rel-app.css">
   <!-- v17: os arquivos do app (a mesma lista do fim da página), para o navegador buscar todos ao mesmo tempo. Têm de ficar antes da linha de proteção. -->
@@ -87,6 +89,8 @@
     </header>
     <div id="lanc-corpo"></div>
   </section>
+  <!-- v21: na tela larga, a parte da direita enquanto nada foi escolhido na lista -->
+  <div id="lanc-escolha" class="lanc-escolha"><span aria-hidden="true">🧾</span><b>Clique em um lançamento</b><p>Ele abre aqui, com a foto da nota ao lado.</p></div>
   <section id="tela-pessoas" class="tela oculto">
     <header class="topo">
       <div class="topo-textos"><div class="topo-titulo">Pessoas</div><div class="topo-sub" id="pessoas-sub"></div></div>
@@ -109,7 +113,7 @@
     <header class="topo">
       <button class="botao-icone" data-voltar type="button" aria-label="Voltar">←</button>
       <div class="topo-textos"><div class="topo-titulo" id="lanc-ver-titulo">Lançamento</div><div class="topo-sub" id="lanc-ver-sub"></div></div>
-      <button class="botao-icone lapis-topo oculto" id="lanc-ver-editar" type="button" aria-label="Editar" title="Editar">✏️</button>
+      <div class="topo-acoes"><button class="botao-icone lapis-topo oculto" id="lanc-ver-editar" type="button" aria-label="Editar" title="Editar">✏️</button><button class="botao-icone lapis-topo so-duas oculto" id="lanc-ver-excluir" type="button" aria-label="Excluir" title="Excluir">🗑️</button></div>
     </header>
     <div id="lanc-ver-corpo"></div>
   </section>
@@ -141,7 +145,7 @@
     <header class="topo">
       <button class="botao-icone" data-voltar type="button" aria-label="Voltar">←</button>
       <div class="topo-textos"><div class="topo-titulo" id="gasto-titulo">Gasto do veículo</div><div class="topo-sub" id="gasto-sub"></div></div>
-      <button class="botao-icone lapis-topo oculto" id="gasto-editar-btn" type="button" aria-label="Editar" title="Editar">✏️</button>
+      <div class="topo-acoes"><button class="botao-icone lapis-topo oculto" id="gasto-editar-btn" type="button" aria-label="Editar" title="Editar">✏️</button><button class="botao-icone lapis-topo so-duas oculto" id="gasto-excluir" type="button" aria-label="Excluir" title="Excluir">🗑️</button></div>
     </header>
     <div id="gasto-corpo"></div>
   </section>
@@ -295,6 +299,7 @@
   <script src="gravador.js"></script>
   <script src="admin-fundo.js"></script>
   <script src="rel/hora.js"></script>
+  <script src="excel.js"></script> <!-- v21: baixar tudo em Excel -->
   <script src="admin.js"></script>
   <script src="rel-ponte.js"></script>
   <script src="rel/relatorio.js"></script>

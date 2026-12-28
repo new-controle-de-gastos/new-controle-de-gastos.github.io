@@ -1,5 +1,5 @@
 {
-  "ultima": "30",
+  "ultima": "31",
   "versoes": [
     {
       "v": "28",
@@ -12,6 +12,10 @@
     {
       "v": "30",
       "nome": "v30"
+    },
+    {
+      "v": "31",
+      "nome": "v31"
     }
   ],
   "casca": {
@@ -19,7 +23,13 @@
     "abrir.js": "e2ca4d16b2a54699f886b9c4ba50892bc74e7262498fe860bb5e65566f350938",
     "base.js": "c4682a4c21dc8374ed05c9126656282ec0d1e99e15c42ddbea2ae7424b643ee2",
     "versoes.js": "85dfd481cccb6da9ee10d82e1656b79e73b86a5ef3d65774c09da5f5b40f3852",
-    "manifest.webmanifest": "748f989aa6ee2c2f57d325cb23b99e31695aa9f3202ca00cbea27d9eeaceceba",
+    "manifest.webmanifest": "6ab828dd6fbc64aa3ee84d83f2928304c9b742c74c179196d6b53ece2df7e070",
+    "icones/atalho-abastecer-192.png": "4099e3f146f7285ffcedec79ddda6615399fa2586b1fe104e84b05c783de0597",
+    "icones/atalho-abastecer-maskable-192.png": "f291b540ddd37ee50e9baa18aec478b1aeefe3159ad62b9edf1450f87306eefc",
+    "icones/atalho-foto-192.png": "267e77436d9d834c64519fcde7de768b031232d0a0e3da707782dd4a3b7db592",
+    "icones/atalho-foto-maskable-192.png": "1dc35c789be8b3b3daf7dc3f346aa8982853041a44cbb84c1201483d8c0d6be4",
+    "icones/atalho-voz-192.png": "9cbbadf67e49c22445ebc233a5a7dcbd746178d95f8ff80157d8aaac641f8455",
+    "icones/atalho-voz-maskable-192.png": "66ec16e237e92572bd7581a8c5cf4a8903b656453d9bd937533a2d3b09327a96",
     "icones/icone-192.png": "a1151a36515b444bd60fce1faa092d9add514da5a16d91d2689aba0addd40b6c",
     "icones/icone-512.png": "2d130e202b659c12df54479e5103eaa31ea86fd0c249a16530aa6ba1b3c98983",
     "icones/icone-maskable-512.png": "1bfce20b0dc6f0290c8b0f7c2f5a844d5473143755b9b7f94d61cf7334255f12"
