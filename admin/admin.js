@@ -19,7 +19,7 @@ if (typeof Base === 'undefined' || typeof AdminFundo === 'undefined' || typeof I
   setTimeout(() => Promise.all(['./', './base.js', './instalar.js', './admin-fundo.js', './admin.js'].map(u => fetch(u, { cache: 'reload' }))).catch(() => { /* sem internet: tenta de novo */ }).then(() => location.reload()), n ? 15000 : 1500);
   throw new Error('a página é de uma versão e os arquivos são de outra');
 }
-const VERSAO_ADMIN = '21'; // (o mesmo número vai no admin-fundo.js e no sw.js)
+const VERSAO_ADMIN = '22'; // (o mesmo número vai no admin-fundo.js e no sw.js)
 const nomeDaVersao = (v) => (/^\d/.test(String(v)) ? 'v' : 'V') + v; // como aparece na tela: "v18"
 
 // v17: os erros do próprio Administrador ficam anotados neste aparelho (só os 10 últimos) e vão junto com o próximo pedido do 🐞
@@ -2581,7 +2581,7 @@ function lerItensEd() {
   let vindaPedindo = false;
   const PASSOS_IDA = [['lendo', 'Ler a planilha'], ['conferindo', 'Conferir célula por célula'], ['trocando', 'Pôr os dados no lugar'], ['fotos', 'Trazer as fotos, os áudios e os arquivos'], ['conferindoFotos', 'Conferir as fotos, uma por uma']];
   const PASSOS_VOLTA = [['voltaFotos', 'Mandar as fotos novas para o Google'], ['voltaLinhas', 'Escrever a planilha nova'], ['voltaConferindo', 'Conferir célula por célula']];
-  const NOMES_ABAS = { Contas: 'Pessoas', Aparelhos: 'Celulares conectados', Arquivos: 'Fotos, áudios e arquivos', Grupos: 'Grupos (tudo deles)', Lugares: 'Listas de localizações', 'Contas fixas': 'Listas de contas fixas', Radar: 'Listas do Radar', Melhorias: 'Pedidos do 🐞', 'Histórico': 'Linhas do Histórico', 'Apagados de vez': 'Apagados de vez (códigos)', 'Contas apagadas': 'Contas apagadas (códigos)' };
+  const NOMES_ABAS = { Contas: 'Pessoas', Aparelhos: 'Celulares conectados', Arquivos: 'Fotos, áudios e arquivos', Grupos: 'Grupos (tudo deles)', Lugares: 'Listas de localizações', 'Contas fixas': 'Listas de gastos mensais fixos', Radar: 'Listas do Radar', Melhorias: 'Pedidos do 🐞', 'Histórico': 'Linhas do Histórico', 'Apagados de vez': 'Apagados de vez (códigos)', 'Contas apagadas': 'Contas apagadas (códigos)' };
   const vinda = () => { // vale a resposta mais nova do servidor
     if (!Base.novo()) return null;
     const a = VINDA, b = (D && D.vinda) || null;

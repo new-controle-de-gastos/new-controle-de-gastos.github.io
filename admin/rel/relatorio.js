@@ -199,6 +199,68 @@ const Relatorio = (() => {
     return Object.assign(queda, { mini: blocos.slice(-7).map(b => ({ kml: b.kml, baixo: b === blocos[blocos.length - 1] })) });
   }
 
+  /** Os trechos de tanque cheio a tanque cheio de uma lista de abastecimentos (em ordem). */
+  function tanquesDe(abast) {
+    const ancoras = [];
+    abast.forEach((r, i) => { if (r.tanqueCheio && temKm(r)) ancoras.push(i); });
+    const tanques = [];
+    for (let k = 1; k < ancoras.length; k++) {
+      const i = ancoras[k - 1];
+      const j = ancoras[k];
+      const meio = abast.slice(i + 1, j + 1);
+      const L = meio.reduce((s, r) => s + litros(r), 0);
+      const dist = Number(abast[j].hodometro) - Number(abast[i].hodometro);
+      if (!(L > 0) || !(dist > 0)) continue; // trecho sem litros ou com o km fora de ordem: não entra
+      const fams = new Set(meio.map(r => familia(r.combustivel)));
+      tanques.push({
+        de: abast[i].data, ate: abast[j].data, km: dist, litros: L, kml: dist / L, n: meio.length,
+        valor: meio.reduce((s, r) => s + valor(r), 0), inicio: abast[i], itens: meio, fecha: abast[j],
+        familia: fams.size === 1 ? [...fams][0] : ''
+      });
+    }
+    return { tanques, ancoras };
+  }
+  /**
+   * v32: dois tanques vizinhos que se compensam (um rendeu demais e o outro de menos, e os dois somados dão a média de sempre): no
+   * abastecimento do meio não foi a mesma quantidade de sempre (a bomba desarmou antes, ou entrou mais do que o normal). Não é o carro.
+   * Olha o histórico inteiro do veículo, para o resultado não depender do período escolhido. Devolve Map(o que fecha o 1º → { com: o que fecha o 2º, cedo }).
+   */
+  function paresQueSeCompensam(tanques) {
+    const mediaDe = (l) => l.reduce((s, t) => s + t.km, 0) / l.reduce((s, t) => s + t.litros, 0);
+    const pares = new Map();
+    for (let i = 0; i + 1 < tanques.length; i++) {
+      const a = tanques[i];
+      const b = tanques[i + 1];
+      const outros = tanques.filter(t => t !== a && t !== b);
+      if (outros.length < 4) break; // com poucos tanques não dá para afirmar
+      const mA = mediaDe(outros.concat(b));
+      const mB = mediaDe(outros.concat(a));
+      const cedo = a.kml > mA * 1.2 && b.kml < mB * QUEDA;
+      const demais = a.kml < mA * QUEDA && b.kml > mB * 1.2;
+      if (a.fecha !== b.inicio || !(cedo || demais) || Math.abs(mediaDe([a, b]) / mediaDe(outros) - 1) > 0.1) continue;
+      pares.set(a.fecha, { com: b.fecha, cedo });
+      i++; // cada tanque só entra em um par
+    }
+    return pares;
+  }
+  function juntarPares(tanques, pares) {
+    const r = [];
+    for (let i = 0; i < tanques.length; i++) {
+      const a = tanques[i];
+      const b = tanques[i + 1];
+      const p = pares.get(a.fecha);
+      if (!p || !b || b.fecha !== p.com) { r.push(a); continue; }
+      const km = a.km + b.km;
+      const L = a.litros + b.litros;
+      r.push({ de: a.de, ate: b.ate, km, litros: L, kml: km / L, n: a.n + b.n, valor: a.valor + b.valor, inicio: a.inicio, itens: a.itens.concat(b.itens), fecha: b.fecha,
+        familia: a.familia === b.familia ? a.familia : '', juntos: { data: a.ate, cedo: p.cedo } });
+      i++;
+    }
+    return r;
+  }
+  /** O motivo, para a tela e para a planilha. */
+  const porQueJuntos = (t) => `em ${dataAA(t.juntos.data)} ${t.juntos.cedo ? 'a bomba deve ter desarmado antes de encher' : 'deve ter entrado mais que o normal no tanque'}`;
+
   function calcularDesempenho(regs, de, ate) {
     const periodo = noPeriodo(regs, de, ate);
     const abast = periodo.filter(r => r.tipo === 'abastecimento').sort(ordem);
@@ -227,23 +289,8 @@ const Relatorio = (() => {
     const totalOutros = outros.reduce((s, r) => s + valor(r), 0);
 
     // ---- trechos de tanque cheio a tanque cheio ----
-    const ancoras = [];
-    abast.forEach((r, i) => { if (r.tanqueCheio && temKm(r)) ancoras.push(i); });
-    const tanques = [];
-    for (let k = 1; k < ancoras.length; k++) {
-      const i = ancoras[k - 1];
-      const j = ancoras[k];
-      const meio = abast.slice(i + 1, j + 1);
-      const L = meio.reduce((s, r) => s + litros(r), 0);
-      const dist = Number(abast[j].hodometro) - Number(abast[i].hodometro);
-      if (!(L > 0) || !(dist > 0)) continue; // trecho sem litros ou com o km fora de ordem: não entra
-      const fams = new Set(meio.map(r => familia(r.combustivel)));
-      tanques.push({
-        de: abast[i].data, ate: abast[j].data, km: dist, litros: L, kml: dist / L, n: meio.length,
-        valor: meio.reduce((s, r) => s + valor(r), 0), inicio: abast[i], itens: meio,
-        familia: fams.size === 1 ? [...fams][0] : ''
-      });
-    }
+    const { tanques: um, ancoras } = tanquesDe(abast);
+    const tanques = um.length < 2 ? um : juntarPares(um, paresQueSeCompensam(tanquesDe(noPeriodo(regs, '', '9999').filter(r => r.tipo === 'abastecimento').sort(ordem)).tanques)); // v32
     res.tanques = tanques;
     const ultimaAncora = ancoras.length ? ancoras[ancoras.length - 1] : -1;
     const depois = ultimaAncora >= 0 ? abast.slice(ultimaAncora + 1) : [];
@@ -757,7 +804,7 @@ const Relatorio = (() => {
         const podeAbrir = t.n > 1;
         const aberto = podeAbrir && R.abertos.has(chave);
         html += `<div class="tanque${aberto ? ' aberto' : ''}${podeAbrir ? ' abre' : ''}"${podeAbrir ? ` data-abrir="${chave}" role="button"` : ''}>` +
-          `<div><div class="tq-datas">${dataAA(t.de)} → ${dataAA(t.ate)}</div><div class="tq-meta">${km(t.km)} · ${num(t.litros, 1)} L · ${plural(t.n, '1 abastecimento', '# abastecimentos')}</div></div>` +
+          `<div><div class="tq-datas">${dataAA(t.de)} → ${dataAA(t.ate)}</div><div class="tq-meta">${km(t.km)} · ${num(t.litros, 1)} L · ${plural(t.n, '1 abastecimento', '# abastecimentos')}</div>${t.juntos ? `<div class="tq-meta tq-juntos">🔗 2 tanques juntos: ${porQueJuntos(t)}</div>` : ''}</div>` +
           `<div class="tq-kml">${num(t.kml, 1)} <small>km/L</small>${podeAbrir ? ` <span class="setinha">${aberto ? '▲' : '▼'}</span>` : ''}</div></div>`;
         if (aberto) {
           html += '<div class="tq-detalhe">' + CAB_DETALHE +
@@ -889,7 +936,7 @@ const Relatorio = (() => {
     periodoAtual: () => (R.de ? { de: R.de, ate: R.ate } : null),
     dadosPlanilha, mesesEntre, avisoConsumo, // V11
     // usados nos testes
-    calcularGastos, calcularDesempenho, periodoPadrao, blocosDeConsumo,
+    calcularGastos, calcularDesempenho, periodoPadrao, blocosDeConsumo, porQueJuntos,
     noPeriodo, ordem, diasDeUso, inicioDoUso, fimDoUso, descricaoPlanilha, trechosCheios // v30: usados pela planilha (planilha.js)
   };
 })();

@@ -124,20 +124,12 @@ const Planilha = (() => {
     const tipos = Object.keys(NOME).filter(t => L.some(r => (NOME[r.tipo] ? r.tipo : 'outros') === t)), doTipo = (l, t) => l.filter(r => (NOME[r.tipo] ? r.tipo : 'outros') === t);
     const quem = (r) => { const p = String(r.participante || '').trim(); return p || (r.meu === false ? '' : (info.eu || '')); };
 
-    // ---- tanque a tanque: dois vizinhos que se compensam (num deles a bomba desarmou antes) não são queda de consumo ----
+    // ---- tanque a tanque (v32: dois vizinhos que se compensam já vêm somados num só: Relatorio.paresQueSeCompensam) ----
     const media = (l) => soma(l, x => x.km) / soma(l, x => x.litros);
     const tanques = d.tanques.map((t, i, a) => {
       const o = a.filter(x => x !== t), m = o.length ? media(o) : t.kml;
-      return { de: t.de, ate: t.ate, km: t.km, litros: t.litros, n: t.n, kml: t.kml, valor: t.valor, baixo: a.length >= 2 && t.kml < m * .8, alto: a.length > 2 && t.kml > m * 1.2, par: null };
+      return { de: t.de, ate: t.ate, km: t.km, litros: t.litros, n: t.n, kml: t.kml, valor: t.valor, baixo: a.length >= 2 && t.kml < m * .8, juntos: t.juntos ? Rel.porQueJuntos(t) : '' };
     });
-    for (let i = 0; i + 1 < tanques.length; i++) {
-      const a = tanques[i], b = tanques[i + 1];
-      if (a.par || b.par || !((a.baixo && b.alto) || (a.alto && b.baixo))) continue;
-      const o = tanques.filter(t => t !== a && t !== b);
-      if (o.length < 4) continue; // com poucos tanques não dá para afirmar
-      const j = media([a, b]);
-      if (Math.abs(j / media(o) - 1) <= .1) a.par = b.par = j;
-    }
     const trechos = Rel.trechosCheios(d);
     const melhor = trechos.length >= 2 ? trechos.reduce((m, t) => (t.kml > m.kml ? t : m)) : null, pior = trechos.length >= 2 ? trechos.reduce((m, t) => (t.kml < m.kml ? t : m)) : null;
 
@@ -287,7 +279,7 @@ const Planilha = (() => {
       abast: abast.map((r) => {
         const t = fecha.get(r);
         return { data: r.data, posto: lugarTxt(r.local), comb: r.combustivel || '', litros: L$(r) || null, gnv: r.combustivel === 'GNV', bomba: nb(r.precoLitro) || null, desc: nb(r.desconto) || null, pago: V(r) > 0 && L$(r) ? V(r) / L$(r) : null, valor: V(r), km: KM(r),
-          rodou: rodou.get(r) || null, cheio: !!r.tanqueCheio, kml: t ? t.kml : null, par: t ? t.par : null, baixo: t ? t.baixo : false, pag: r.formaPagamento || '' };
+          rodou: rodou.get(r) || null, cheio: !!r.tanqueCheio, kml: t ? t.kml : null, baixo: t ? t.baixo : false, pag: r.formaPagamento || '' };
       })
     };
   }
@@ -511,7 +503,7 @@ const Planilha = (() => {
       const l = 5 + i;
       if (x.gnv && d.fmtL !== F.m3 && x.litros) s.estilo(l, ix('Litros'), 1, 1, { f: F.m3 });
       if (x.cheio) s.estilo(l, ix('Tanque'), 1, 1, { c: VERDE, b: 1 });
-      if (x.kml != null) s.estilo(l, ix('Consumo'), 1, 1, x.par ? { c: '#7a8794' } : x.baixo ? { c: LARANJA, bg: FUNDO_LARANJA, b: 1 } : { c: VERDE, b: 1 });
+      if (x.kml != null) s.estilo(l, ix('Consumo'), 1, 1, x.baixo ? { c: LARANJA, bg: FUNDO_LARANJA, b: 1 } : { c: VERDE, b: 1 });
     });
     s.estilo(5, ix('Valor'), n, 1, { b: 1 });
     return s;
@@ -554,10 +546,10 @@ const Planilha = (() => {
       secao(s, l, 'Tanque a tanque', 8);
       cabecalho(s, l + 1, 1, ['De', 'Até', 'Km rodados', 'Litros', 'Abastec.', 'Consumo', 'Valor', 'Por km'], al);
       l = corpo(s, l + 2, 1, T.map(t => [D(t.de), D(t.ate), t.km, t.litros, t.n, t.kml, t.valor || null, t.valor > 0 ? t.valor / t.km : null]), al, [F.data, F.data, F.km, d.fmtL, F.int, F.kml, F.rs, F.rs], 22);
-      T.forEach((t, i) => s.estilo(l - T.length + i, 6, 1, 1, t.par ? { c: '#7a8794', bg: '#eef0f3' } : t.baixo ? { c: LARANJA, bg: FUNDO_LARANJA, b: 1 } : { c: VERDE, b: 1 }));
+      T.forEach((t, i) => s.estilo(l - T.length + i, 6, 1, 1, t.baixo ? { c: LARANJA, bg: FUNDO_LARANJA, b: 1 } : { c: VERDE, b: 1 }));
       const nt = [];
-      if (T.some(t => t.par)) nt.push('Em cinza: dois tanques vizinhos que se compensam (a bomba desarmou antes em um deles). Somados, dão a média normal: não é defeito.');
-      if (T.some(t => t.baixo && !t.par)) nt.push('Em laranja: rendeu menos de 80% da média dos outros.');
+      T.filter(t => t.juntos).forEach(t => nt.push(`De ${dBR(t.de)} a ${dBR(t.ate)} são 2 tanques somados: ${t.juntos}. Juntos, dão a média certa.`));
+      if (T.some(t => t.baixo)) nt.push('Em laranja: rendeu menos de 80% da média dos outros.');
       if (d.tanqueAberto) nt.push(`Tanque em aberto desde ${dBR(d.tanqueAberto.desde)}: fecha no próximo tanque cheio.`);
       if (nt.length) nota(s, l, nt.join(' '), 8);
     } else if (d.porMesAprox.length) {

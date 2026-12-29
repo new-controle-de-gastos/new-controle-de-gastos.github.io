@@ -412,6 +412,7 @@
 .rel-app .tanque { display: flex; justify-content: space-between; align-items: center; gap: 10px; padding: 9px 0px; border-top: 1px solid var(--l-edf1f5); }
 .rel-app .tq-datas { font-weight: 600; font-size: 14.5px; font-variant-numeric: tabular-nums; }
 .rel-app .tq-meta { color: var(--t-cinza); font-size: 13px; margin-top: 2px; }
+.rel-app .tq-meta.tq-juntos { color: var(--t-2f6fb0); }
 .rel-app .tq-kml { font-size: 18px; font-weight: 700; color: var(--t-azul); white-space: nowrap; }
 .rel-app .tq-kml small { font-size: 12px; font-weight: 600; color: var(--t-cinza); }
 .rel-app .tanque.baixo .tq-kml { color: var(--t-laranja); }
