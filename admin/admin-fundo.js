@@ -63,7 +63,7 @@ const AdminFundo = (() => {
     try {
       const controle = new AbortController();
       const relogio = setTimeout(() => controle.abort(), ms);
-      const resp = await fetch(url, { method: 'POST', body: JSON.stringify(Object.assign({ versaoAdmin: '22' }, corpo)), headers: { 'Content-Type': 'text/plain;charset=utf-8' }, redirect: 'follow', cache: 'no-store', signal: controle.signal });
+      const resp = await fetch(url, { method: 'POST', body: JSON.stringify(Object.assign({ versaoAdmin: '23' }, corpo)), headers: { 'Content-Type': 'text/plain;charset=utf-8' }, redirect: 'follow', cache: 'no-store', signal: controle.signal });
       const texto = await resp.text();
       clearTimeout(relogio);
       const j = JSON.parse(texto);

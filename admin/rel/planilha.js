@@ -124,12 +124,8 @@ const Planilha = (() => {
     const tipos = Object.keys(NOME).filter(t => L.some(r => (NOME[r.tipo] ? r.tipo : 'outros') === t)), doTipo = (l, t) => l.filter(r => (NOME[r.tipo] ? r.tipo : 'outros') === t);
     const quem = (r) => { const p = String(r.participante || '').trim(); return p || (r.meu === false ? '' : (info.eu || '')); };
 
-    // ---- tanque a tanque (v32: dois vizinhos que se compensam já vêm somados num só: Relatorio.paresQueSeCompensam) ----
-    const media = (l) => soma(l, x => x.km) / soma(l, x => x.litros);
-    const tanques = d.tanques.map((t, i, a) => {
-      const o = a.filter(x => x !== t), m = o.length ? media(o) : t.kml;
-      return { de: t.de, ate: t.ate, km: t.km, litros: t.litros, n: t.n, kml: t.kml, valor: t.valor, baixo: a.length >= 2 && t.kml < m * .8, juntos: t.juntos ? Rel.porQueJuntos(t) : '' };
-    });
+    // ---- tanque a tanque (v33: só os números, sem marcar o que rendeu menos) ----
+    const tanques = d.tanques.map(t => ({ de: t.de, ate: t.ate, km: t.km, litros: t.litros, n: t.n, kml: t.kml, valor: t.valor }));
     const trechos = Rel.trechosCheios(d);
     const melhor = trechos.length >= 2 ? trechos.reduce((m, t) => (t.kml > m.kml ? t : m)) : null, pior = trechos.length >= 2 ? trechos.reduce((m, t) => (t.kml < m.kml ? t : m)) : null;
 
@@ -279,7 +275,7 @@ const Planilha = (() => {
       abast: abast.map((r) => {
         const t = fecha.get(r);
         return { data: r.data, posto: lugarTxt(r.local), comb: r.combustivel || '', litros: L$(r) || null, gnv: r.combustivel === 'GNV', bomba: nb(r.precoLitro) || null, desc: nb(r.desconto) || null, pago: V(r) > 0 && L$(r) ? V(r) / L$(r) : null, valor: V(r), km: KM(r),
-          rodou: rodou.get(r) || null, cheio: !!r.tanqueCheio, kml: t ? t.kml : null, baixo: t ? t.baixo : false, pag: r.formaPagamento || '' };
+          rodou: rodou.get(r) || null, cheio: !!r.tanqueCheio, kml: t ? t.kml : null, pag: r.formaPagamento || '' };
       })
     };
   }
@@ -503,7 +499,7 @@ const Planilha = (() => {
       const l = 5 + i;
       if (x.gnv && d.fmtL !== F.m3 && x.litros) s.estilo(l, ix('Litros'), 1, 1, { f: F.m3 });
       if (x.cheio) s.estilo(l, ix('Tanque'), 1, 1, { c: VERDE, b: 1 });
-      if (x.kml != null) s.estilo(l, ix('Consumo'), 1, 1, x.baixo ? { c: LARANJA, bg: FUNDO_LARANJA, b: 1 } : { c: VERDE, b: 1 });
+      if (x.kml != null) s.estilo(l, ix('Consumo'), 1, 1, { c: VERDE, b: 1 });
     });
     s.estilo(5, ix('Valor'), n, 1, { b: 1 });
     return s;
@@ -546,10 +542,8 @@ const Planilha = (() => {
       secao(s, l, 'Tanque a tanque', 8);
       cabecalho(s, l + 1, 1, ['De', 'Até', 'Km rodados', 'Litros', 'Abastec.', 'Consumo', 'Valor', 'Por km'], al);
       l = corpo(s, l + 2, 1, T.map(t => [D(t.de), D(t.ate), t.km, t.litros, t.n, t.kml, t.valor || null, t.valor > 0 ? t.valor / t.km : null]), al, [F.data, F.data, F.km, d.fmtL, F.int, F.kml, F.rs, F.rs], 22);
-      T.forEach((t, i) => s.estilo(l - T.length + i, 6, 1, 1, t.baixo ? { c: LARANJA, bg: FUNDO_LARANJA, b: 1 } : { c: VERDE, b: 1 }));
+      s.estilo(l - T.length, 6, T.length, 1, { c: VERDE, b: 1 });
       const nt = [];
-      T.filter(t => t.juntos).forEach(t => nt.push(`De ${dBR(t.de)} a ${dBR(t.ate)} são 2 tanques somados: ${t.juntos}. Juntos, dão a média certa.`));
-      if (T.some(t => t.baixo)) nt.push('Em laranja: rendeu menos de 80% da média dos outros.');
       if (d.tanqueAberto) nt.push(`Tanque em aberto desde ${dBR(d.tanqueAberto.desde)}: fecha no próximo tanque cheio.`);
       if (nt.length) nota(s, l, nt.join(' '), 8);
     } else if (d.porMesAprox.length) {

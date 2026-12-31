@@ -7,36 +7,40 @@
 //    verdade (o conteúdo comprido de uma janela) e enquanto ainda há
 //    para onde rolar; no resto, é bloqueado.
 //  O mesmo arquivo vai no app do administrador.
+//  v33: arrastar para o LADO dentro de uma faixa que anda para o lado
+//  (os quadros dos pedidos resolvidos, os nomes no "Novo cartão") passa.
 //  v17: o "ouvinte" do arrastar só fica ligado enquanto a janela está
 //  aberta. Ligado o tempo todo, o Chrome esperava o JavaScript antes de
 //  rolar a tela em TODO arrastar, e a rolagem engasgava.
 // =====================================================================
 const TravaFundo = (() => {
   let ativo = false;
+  let inicioX = 0;
   let inicioY = 0;
 
-  /** O primeiro elemento (do dedo para fora) que rola de verdade na vertical. */
-  function rolavelAcima(el) {
+  /** O primeiro elemento (do dedo para fora) que rola de verdade na vertical (ou, com lado = true, para os lados). */
+  function rolavelAcima(el, lado) {
     while (el && el !== document.body && el !== document.documentElement) {
       if (el.nodeType === 1) {
-        const oy = getComputedStyle(el).overflowY;
-        if ((oy === 'auto' || oy === 'scroll') && el.scrollHeight > el.clientHeight + 1) return el;
+        const s = getComputedStyle(el), o = lado ? s.overflowX : s.overflowY;
+        if ((o === 'auto' || o === 'scroll') && (lado ? el.scrollWidth > el.clientWidth + 1 : el.scrollHeight > el.clientHeight + 1)) return el;
       }
       el = el.parentNode;
     }
     return null;
   }
   document.addEventListener('touchstart', (e) => {
-    if (e.touches && e.touches.length) inicioY = e.touches[0].clientY;
+    if (e.touches && e.touches.length) { inicioX = e.touches[0].clientX; inicioY = e.touches[0].clientY; }
   }, { passive: true, capture: true });
   function aoArrastar(e) {
     if (!ativo || !e.cancelable) return;
     if (e.touches && e.touches.length > 1) return; // pinça (zoom da foto): fica com quem cuida dela
     const alvo = e.target;
     if (alvo && alvo.closest && alvo.closest('input[type="range"]')) return;
+    const dy = e.touches[0].clientY - inicioY; // > 0: dedo descendo (rola para cima)
+    if (Math.abs(e.touches[0].clientX - inicioX) > Math.abs(dy) && rolavelAcima(alvo, true)) return; // v33: para o lado
     const r = rolavelAcima(alvo);
     if (r) {
-      const dy = e.touches[0].clientY - inicioY; // > 0: dedo descendo (rola para cima)
       const noTopo = r.scrollTop <= 0;
       const noFim = r.scrollTop + r.clientHeight >= r.scrollHeight - 1;
       if ((dy > 0 && noTopo) || (dy < 0 && noFim)) e.preventDefault(); // chegou na ponta: não passa para trás

@@ -16,7 +16,6 @@ const Relatorio = (() => {
   const DESPESAS = ['seguro', 'ipva', 'licenciamento', 'multa', 'outros'];
   const NOME_TIPO = { seguro: 'Seguro', ipva: 'IPVA', licenciamento: 'Licenciamento', multa: 'Multa', outros: 'Outros' };
   const MESES = ['Janeiro', 'Fevereiro', 'Março', 'Abril', 'Maio', 'Junho', 'Julho', 'Agosto', 'Setembro', 'Outubro', 'Novembro', 'Dezembro'];
-  const QUEDA = 0.8; // tanque que rendeu menos de 80% da média dos outros: barra laranja
 
   // ------------------------------------------------------------------
   //  Formatação
@@ -87,17 +86,16 @@ const Relatorio = (() => {
    *   hodômetro vale até o próximo com hodômetro e conta no mês em que foi feito).
    */
   // ------------------------------------------------------------------
-  //  V11: consumo a cada ~1.000 km e o aviso de "consumo caindo".
+  //  V11: consumo a cada ~1.000 km.
   //  Os trechos (de um abastecimento com hodômetro ao próximo) são juntados de trás para a frente em blocos de pelo
   //  menos 1.000 km (o bloco mais recente fica sempre completo; a sobra mais antiga, com menos de 1.000 km, fica de fora).
   //  v30: o bloco que começa e termina com o tanque cheio usa os litros que REPUSERAM o que foi gasto (os de depois do começo
   //  até o do fim): conta certa. Nos outros vale a conta aproximada (os litros colocados ANTES de cada trecho): até a v29 ela
   //  valia sempre, e com o tanque cheio dava número impossível (pôs 17 litros e rodou 473 km com o que já estava no tanque).
-  //  Aviso: o último bloco ficou 15% ou mais abaixo da média de antes (com pelo menos ~3.000 km de antes).
+  //  v33: o app só mostra os números: não desconfia mais do consumo (o mesmo carro faz 5 km/L na cidade e 10 na estrada). Saíram os avisos de
+  //  queda, a barra laranja e os "2 tanques juntos".
   // ------------------------------------------------------------------
   const BLOCO_KM = 1000;
-  const QUEDA_BLOCO = 0.85;
-  const HISTORICO_MIN = 3000;
   function trechosAprox(abast) {
     const comKm = [];
     abast.forEach((r, i) => { if (temKm(r)) comKm.push(i); });
@@ -142,14 +140,6 @@ const Relatorio = (() => {
       if (x.cheio) x.litros = postos.reduce((s, r) => s + litros(r), 0);
       x.kml = x.km / x.litros;
     });
-    // cada bloco comparado com a média dos de antes dele (quando já há histórico)
-    let km = 0;
-    let L = 0;
-    blocos.forEach((x) => {
-      x.antes = km >= HISTORICO_MIN ? km / L : null;
-      x.baixo = x.antes != null && x.kml <= x.antes * QUEDA_BLOCO;
-      km += x.km; L += x.litros;
-    });
     return blocos;
   }
   /**
@@ -169,36 +159,9 @@ const Relatorio = (() => {
     lista.forEach((x) => { x.kml = x.km / x.litros; });
     return lista;
   }
-  /** Aviso do último bloco (null: sem aviso). */
-  function quedaDosBlocos(blocos) {
-    const u = blocos[blocos.length - 1];
-    if (!u || !u.baixo) return null;
-    return { pct: Math.round((1 - u.kml / u.antes) * 100), agora: u.kml, antes: u.antes, km: u.km, de: u.de, ate: u.ate };
-  }
   function abastOrdenados(regs) {
     return regs.filter(r => r.tipo === 'abastecimento' && !r.excluirPendente && r.status !== 'aguardando_ia').sort(ordem);
   }
-  /**
-   * V11: cartão da tela do veículo. fechadoAte = data do último bloco quando a pessoa tocou no ✕:
-   * o aviso só volta se o consumo melhorou depois disso (algum abastecimento sem aviso) e caiu de novo.
-   */
-  function avisoConsumo(regs, fechadoAte) {
-    const abast = abastOrdenados(regs);
-    const blocos = blocosDeConsumo(abast);
-    const queda = quedaDosBlocos(blocos);
-    if (!queda) return null;
-    if (fechadoAte) {
-      let melhorou = false;
-      const depois = abast.filter(r => r.data > fechadoAte && temKm(r));
-      for (const r of depois) {
-        const ate = abast.filter(x => x.data < r.data || (x.data === r.data && Number(x.hodometro || 0) <= Number(r.hodometro)));
-        if (!quedaDosBlocos(blocosDeConsumo(ate))) { melhorou = true; break; }
-      }
-      if (!melhorou) return null;
-    }
-    return Object.assign(queda, { mini: blocos.slice(-7).map(b => ({ kml: b.kml, baixo: b === blocos[blocos.length - 1] })) });
-  }
-
   /** Os trechos de tanque cheio a tanque cheio de uma lista de abastecimentos (em ordem). */
   function tanquesDe(abast) {
     const ancoras = [];
@@ -220,46 +183,11 @@ const Relatorio = (() => {
     }
     return { tanques, ancoras };
   }
-  /**
-   * v32: dois tanques vizinhos que se compensam (um rendeu demais e o outro de menos, e os dois somados dão a média de sempre): no
-   * abastecimento do meio não foi a mesma quantidade de sempre (a bomba desarmou antes, ou entrou mais do que o normal). Não é o carro.
-   * Olha o histórico inteiro do veículo, para o resultado não depender do período escolhido. Devolve Map(o que fecha o 1º → { com: o que fecha o 2º, cedo }).
-   */
-  function paresQueSeCompensam(tanques) {
-    const mediaDe = (l) => l.reduce((s, t) => s + t.km, 0) / l.reduce((s, t) => s + t.litros, 0);
-    const pares = new Map();
-    for (let i = 0; i + 1 < tanques.length; i++) {
-      const a = tanques[i];
-      const b = tanques[i + 1];
-      const outros = tanques.filter(t => t !== a && t !== b);
-      if (outros.length < 4) break; // com poucos tanques não dá para afirmar
-      const mA = mediaDe(outros.concat(b));
-      const mB = mediaDe(outros.concat(a));
-      const cedo = a.kml > mA * 1.2 && b.kml < mB * QUEDA;
-      const demais = a.kml < mA * QUEDA && b.kml > mB * 1.2;
-      if (a.fecha !== b.inicio || !(cedo || demais) || Math.abs(mediaDe([a, b]) / mediaDe(outros) - 1) > 0.1) continue;
-      pares.set(a.fecha, { com: b.fecha, cedo });
-      i++; // cada tanque só entra em um par
-    }
-    return pares;
+  /** v33: quanto o veículo fez no tanque que este abastecimento fechou (o mesmo número do relatório); null quando não fecha nenhum. */
+  function tanqueQueFecha(regs, id) {
+    const t = tanquesDe(abastOrdenados(regs)).tanques.find(x => x.fecha.id === id);
+    return t && t.itens.every(r => r.combustivel !== 'GNV') ? { km: t.km, kml: t.kml } : null;
   }
-  function juntarPares(tanques, pares) {
-    const r = [];
-    for (let i = 0; i < tanques.length; i++) {
-      const a = tanques[i];
-      const b = tanques[i + 1];
-      const p = pares.get(a.fecha);
-      if (!p || !b || b.fecha !== p.com) { r.push(a); continue; }
-      const km = a.km + b.km;
-      const L = a.litros + b.litros;
-      r.push({ de: a.de, ate: b.ate, km, litros: L, kml: km / L, n: a.n + b.n, valor: a.valor + b.valor, inicio: a.inicio, itens: a.itens.concat(b.itens), fecha: b.fecha,
-        familia: a.familia === b.familia ? a.familia : '', juntos: { data: a.ate, cedo: p.cedo } });
-      i++;
-    }
-    return r;
-  }
-  /** O motivo, para a tela e para a planilha. */
-  const porQueJuntos = (t) => `em ${dataAA(t.juntos.data)} ${t.juntos.cedo ? 'a bomba deve ter desarmado antes de encher' : 'deve ter entrado mais que o normal no tanque'}`;
 
   function calcularDesempenho(regs, de, ate) {
     const periodo = noPeriodo(regs, de, ate);
@@ -289,8 +217,7 @@ const Relatorio = (() => {
     const totalOutros = outros.reduce((s, r) => s + valor(r), 0);
 
     // ---- trechos de tanque cheio a tanque cheio ----
-    const { tanques: um, ancoras } = tanquesDe(abast);
-    const tanques = um.length < 2 ? um : juntarPares(um, paresQueSeCompensam(tanquesDe(noPeriodo(regs, '', '9999').filter(r => r.tipo === 'abastecimento').sort(ordem)).tanques)); // v32
+    const { tanques, ancoras } = tanquesDe(abast);
     res.tanques = tanques;
     const ultimaAncora = ancoras.length ? ancoras[ancoras.length - 1] : -1;
     const depois = ultimaAncora >= 0 ? abast.slice(ultimaAncora + 1) : [];
@@ -375,25 +302,12 @@ const Relatorio = (() => {
       res.etanolGasolina = null;
     }
 
-    // ---- gráfico "Consumo de cada tanque" e o aviso de queda ----
-    res.barras = tanques.map((t, i, arr) => { // V11: todos os tanques (o gráfico rola para o lado)
-      const outrosT = tanques.filter(x => x !== t);
-      const media = outrosT.length ? outrosT.reduce((s, x) => s + x.km, 0) / outrosT.reduce((s, x) => s + x.litros, 0) : t.kml;
-      return { kml: t.kml, data: t.ate, baixo: tanques.length >= 2 && t.kml < media * QUEDA, ultimo: i === arr.length - 1 };
-    });
-    const ult = res.barras[res.barras.length - 1];
-    if (ult && ult.baixo) {
-      const outrosT = tanques.slice(0, -1);
-      const media = outrosT.reduce((s, x) => s + x.km, 0) / outrosT.reduce((s, x) => s + x.litros, 0);
-      res.queda = { pct: Math.round((1 - ult.kml / media) * 100), kml: ult.kml };
-    } else {
-      res.queda = null;
-    }
+    // ---- gráfico "Consumo de cada tanque" (V11: todos os tanques; o gráfico rola para o lado) ----
+    res.barras = tanques.map(t => ({ kml: t.kml, data: t.ate }));
     // V11: consumo a cada ~1.000 km
     res.blocos = blocosDeConsumo(abast);
     const kmB = res.blocos.reduce((s, b) => s + b.km, 0);
     res.mediaBlocos = kmB > 0 ? kmB / res.blocos.reduce((s, b) => s + b.litros, 0) : null;
-    res.quedaBlocos = quedaDosBlocos(res.blocos);
     // v29: para dizer quanto falta, enquanto o gráfico não aparece
     res.kmMedidos = trechosAprox(abast).reduce((s, t) => s + t.km, 0);
     res.semMedida = abast.filter(r => !temKm(r) || !(litros(r) > 0)).length;
@@ -531,11 +445,7 @@ const Relatorio = (() => {
     if (c.caro && c.caro !== c.barato) destaques.push(['Litro mais caro', `R$ ${num(c.caro.precoLitro, 3)} · ${dataLonga(c.caro.data)}${c.caro.local ? ' · ' + c.caro.local : ''}`]);
 
     // desempenho
-    const tanques = d.tanques.map((t) => {
-      const outrosT = d.tanques.filter(x => x !== t);
-      const media = outrosT.length ? outrosT.reduce((s, x) => s + x.km, 0) / outrosT.reduce((s, x) => s + x.litros, 0) : t.kml;
-      return [t.de, t.ate, t.km, t.litros, t.n, t.kml, t.valor, t.valor > 0 ? t.valor / t.km : null, d.tanques.length >= 2 && t.kml < media * QUEDA];
-    });
+    const tanques = d.tanques.map(t => [t.de, t.ate, t.km, t.litros, t.n, t.kml, t.valor, t.valor > 0 ? t.valor / t.km : null, false]); // (a última coluna era "rendeu menos que os outros"; o servidor ainda conta com ela)
     let conclusao = '';
     const eg = d.etanolGasolina;
     if (eg && eg.etanol.custoKm != null && eg.gasolina.custoKm != null && eg.etanol.custoKm !== eg.gasolina.custoKm) {
@@ -729,9 +639,11 @@ const Relatorio = (() => {
     else rolarGraficosAoFim();
     return true;
   }
+  /** v33: tocar na linha abre o abastecimento; o "voltar" cai no mesmo ponto do relatório. */
+  const abreReg = (r) => (r && r.id ? ` data-reg="${App().esc(r.id)}" role="button" tabindex="0"` : '');
   function linhaDetalhe(r) {
-    return `<div class="det-lin"><span>${dataAA(r.data)}</span><span>${temKm(r) ? km(r.hodometro) : '—'}</span>` +
-      `<span>${litros(r) ? num(r.litros, 1) + ' L' : '—'}</span><span>${Number(r.precoLitro) > 0 ? 'R$ ' + num(r.precoLitro, 2) + '/L' : '—'}</span></div>`;
+    return `<div class="det-lin vai"${abreReg(r)}><span>${dataAA(r.data)}</span><span>${temKm(r) ? km(r.hodometro) : '—'}</span>` +
+      `<span>${litros(r) ? num(r.litros, 1) + ' L' : '—'}</span><span>${Number(r.precoLitro) > 0 ? 'R$ ' + num(r.precoLitro, 2) + '/L' : '—'}</span><i aria-hidden="true">›</i></div>`;
   }
   const CAB_DETALHE = '<div class="det-lin cab"><span>Data</span><span>Hodômetro</span><span>Litros</span><span>Valor litro</span></div>';
   function desenharDesempenho() {
@@ -775,24 +687,21 @@ const Relatorio = (() => {
     if (d.blocos.length >= 2) { // V11: consumo a cada ~1.000 km (valores dentro das barras e a linha da média)
       const maior = Math.max(...d.blocos.map(b => b.kml));
       const alt = Math.round(d.mediaBlocos / maior * 100);
-      const q = d.quedaBlocos;
       html += `<div class="grupo"><div class="grupo-titulo">Consumo a cada ~1.000 km${d.blocos.every(b => b.cheio) ? '' : ' <span class="selo aguardando">aproximado</span>'}</div>` +
         '<div class="rolar-graf"><div class="colunas largas">' +
-        d.blocos.map(b => `<div class="col"><div class="c${b.baixo ? ' baixo' : ''}" style="height:${Math.max(24, Math.round(b.kml / maior * 100))}px">` +
+        d.blocos.map(b => `<div class="col"><div class="c" style="height:${Math.max(24, Math.round(b.kml / maior * 100))}px">` +
           `<span class="vin">${num(b.kml, 1)}</span></div><span class="d">${dataAA(b.ate)}</span></div>`).join('') +
         `<div class="linha-media" style="bottom:${alt + 19}px"></div></div></div>` +
         `<div class="legenda-media"><span class="tracejado"></span> média: ${num(d.mediaBlocos, 1)} km/L</div>` +
-        (q ? `<div class="aviso-rel">⚠️ Nos últimos ${km(q.km)} o consumo caiu ${q.pct}%: ${num(q.agora, 1)} km/L (antes fazia ${num(q.antes, 1)} km/L).</div>` : '') +
-        `<div class="como-calc">${textoDosBlocos(d.blocos)} O aviso só aparece quando a queda passa de 15%: assim não dá alarme falso.</div></div>`;
+        `<div class="como-calc">${textoDosBlocos(d.blocos)}</div></div>`;
     } else if (!d.semDados) { // v29: antes o gráfico sumia sem dizer por quê
       html += '<div class="grupo"><div class="grupo-titulo">Consumo a cada ~1.000 km</div>' + `<div class="como-calc" data-falta-blocos>${textoFaltaBlocos(d)}</div></div>`;
     }
     if (d.barras.length) {
       const maior = Math.max(...d.barras.map(b => b.kml));
       html += '<div class="grupo"><div class="grupo-titulo">Consumo de cada tanque</div><div class="rolar-graf"><div class="colunas largas">' +
-        d.barras.map(b => `<div class="col"><span class="v">${num(b.kml, 1)}</span><div class="c${b.baixo ? ' baixo' : ''}" style="height:${Math.max(6, Math.round(b.kml / maior * 100))}px"></div>` +
-          `<span class="d">${dataAA(b.data)}</span></div>`).join('') + '</div></div>' +
-        (d.queda ? `<div class="aviso-rel">⚠️ No último tanque o consumo caiu ${d.queda.pct}% (${num(d.queda.kml, 1)} km/L).</div>` : '') + '</div>';
+        d.barras.map(b => `<div class="col"><span class="v">${num(b.kml, 1)}</span><div class="c" style="height:${Math.max(6, Math.round(b.kml / maior * 100))}px"></div>` +
+          `<span class="d">${dataAA(b.data)}</span></div>`).join('') + '</div></div></div>';
     }
     if (d.tanques.length) {
       html += `<div class="grupo"><div class="grupo-titulo">Média por tanque(s) ${botaoOrdem()}</div>`;
@@ -803,9 +712,10 @@ const Relatorio = (() => {
         const chave = 't' + i + '|' + t.de + '|' + t.ate;
         const podeAbrir = t.n > 1;
         const aberto = podeAbrir && R.abertos.has(chave);
-        html += `<div class="tanque${aberto ? ' aberto' : ''}${podeAbrir ? ' abre' : ''}"${podeAbrir ? ` data-abrir="${chave}" role="button"` : ''}>` +
-          `<div><div class="tq-datas">${dataAA(t.de)} → ${dataAA(t.ate)}</div><div class="tq-meta">${km(t.km)} · ${num(t.litros, 1)} L · ${plural(t.n, '1 abastecimento', '# abastecimentos')}</div>${t.juntos ? `<div class="tq-meta tq-juntos">🔗 2 tanques juntos: ${porQueJuntos(t)}</div>` : ''}</div>` +
-          `<div class="tq-kml">${num(t.kml, 1)} <small>km/L</small>${podeAbrir ? ` <span class="setinha">${aberto ? '▲' : '▼'}</span>` : ''}</div></div>`;
+        // v33: um abastecimento só: tocar abre ele; dois ou mais: abre a lista, e cada linha abre o dela
+        html += `<div class="tanque${aberto ? ' aberto' : ''} abre"${podeAbrir ? ` data-abrir="${chave}" role="button" tabindex="0"` : abreReg(t.fecha)}>` +
+          `<div><div class="tq-datas">${dataAA(t.de)} → ${dataAA(t.ate)}</div><div class="tq-meta">${km(t.km)} · ${num(t.litros, 1)} L · ${plural(t.n, '1 abastecimento', '# abastecimentos')}</div></div>` +
+          `<div class="tq-kml">${num(t.kml, 1)} <small>km/L</small>${podeAbrir ? ` <span class="setinha">${aberto ? '▲' : '▼'}</span>` : ' <span class="tq-ir" aria-hidden="true">›</span>'}</div></div>`;
         if (aberto) {
           html += '<div class="tq-detalhe">' + CAB_DETALHE +
             `<div class="det-lin inicio"><span>${dataAA(t.inicio.data)}</span><span>${km(t.inicio.hodometro)}</span><span>início (tanque cheio)</span></div>` +
@@ -919,6 +829,8 @@ const Relatorio = (() => {
         window.scrollTo(0, y);
         return;
       }
+      const g = e.target.closest('[data-reg]'); // v33
+      if (g) { Veiculos.abrirRegistro(g.dataset.reg); return; }
       const t = e.target.closest('[data-abrir]');
       if (!t) return;
       if (R.abertos.has(t.dataset.abrir)) R.abertos.delete(t.dataset.abrir); else R.abertos.add(t.dataset.abrir);
@@ -934,9 +846,9 @@ const Relatorio = (() => {
   return {
     preparar, limpar, abaAtual: () => R.aba,
     periodoAtual: () => (R.de ? { de: R.de, ate: R.ate } : null),
-    dadosPlanilha, mesesEntre, avisoConsumo, // V11
+    dadosPlanilha, mesesEntre, // V11
     // usados nos testes
-    calcularGastos, calcularDesempenho, periodoPadrao, blocosDeConsumo, porQueJuntos,
+    calcularGastos, calcularDesempenho, periodoPadrao, blocosDeConsumo, tanqueQueFecha,
     noPeriodo, ordem, diasDeUso, inicioDoUso, fimDoUso, descricaoPlanilha, trechosCheios // v30: usados pela planilha (planilha.js)
   };
 })();

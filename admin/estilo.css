@@ -557,24 +557,25 @@ html, body { overscroll-behavior-y: contain; }
 .colunas { display: flex; align-items: flex-end; gap: 10px; height: 130px; padding-top: 8px; }
 .col { flex: 1; display: flex; flex-direction: column; align-items: center; justify-content: flex-end; gap: 3px; }
 .col .c { width: 100%; background: var(--f-azul2); border-radius: 5px 5px 0 0; }
-.col .c.baixo { background: var(--f-e0962c); }
 .col .v { font-size: 12px; font-weight: 700; color: var(--t-azul); }
 .col .d { font-size: 11.5px; color: var(--t-cinza); }
-.aviso-rel { margin-top: 8px; font-size: 13.5px; color: var(--t-laranja); font-weight: 600; }
 .icone-grande { font-size: 34px; display: block; }
 .tanque { display: flex; justify-content: space-between; align-items: center; gap: 10px; padding: 9px 0; border-top: 1px solid var(--l-edf1f5); }
 .tq-datas { font-weight: 600; font-size: 14.5px; font-variant-numeric: tabular-nums; }
 .tq-meta { color: var(--t-cinza); font-size: 13px; margin-top: 2px; }
 .tq-kml { font-size: 18px; font-weight: 700; color: var(--t-azul); white-space: nowrap; }
 .tq-kml small { font-size: 12px; font-weight: 600; color: var(--t-cinza); }
-.tanque.baixo .tq-kml { color: var(--t-laranja); }
 .tanque.aberto { border-bottom: none; }
 .tq-detalhe { background: var(--f-azul-claro); border-radius: 10px; padding: 6px 10px 8px; margin: 0 0 8px; }
-.det-lin { display: grid; grid-template-columns: 1fr 1.15fr 0.8fr 1fr; gap: 4px; font-size: 13px; padding: 5px 0; border-top: 1px solid var(--l-d9e4ee); font-variant-numeric: tabular-nums; }
-.det-lin span:last-child { text-align: right; }
+.det-lin { display: grid; grid-template-columns: 1fr 1.15fr 0.8fr 1fr 12px; gap: 4px; font-size: 13px; padding: 5px 0; border-top: 1px solid var(--l-d9e4ee); font-variant-numeric: tabular-nums; }
+.det-lin span:nth-child(4) { text-align: right; }
 .det-lin.cab { color: var(--t-cinza); font-size: 11.5px; font-weight: 600; border-top: none; }
 .det-lin.inicio { color: var(--t-cinza); }
 .det-lin.inicio span:nth-child(3) { grid-column: 3 / 5; text-align: right; }
+/* v33: tocar na média (ou na linha) abre o abastecimento */
+.tq-ir { font-size: 24px; font-weight: 400; line-height: 1; color: var(--t-2f6fb0); margin-left: 3px; vertical-align: -2px; }
+.det-lin.vai { align-items: center; cursor: pointer; padding: 8px 0; }
+.det-lin.vai i { font-style: normal; font-size: 21px; line-height: 1; color: var(--t-2f6fb0); }
 .det-tag { font-size: 12px; color: var(--t-azul); font-weight: 600; text-align: right; margin-top: -2px; padding-bottom: 2px; }
 .tq-kml .setinha { font-size: 11px; color: var(--t-cinza); margin-left: 2px; }
 .tanque.em-aberto .tq-datas, .tanque.em-aberto .tq-kml { color: var(--t-cinza); }

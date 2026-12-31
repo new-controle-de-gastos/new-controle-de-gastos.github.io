@@ -110,6 +110,7 @@ const RelAdm = (() => {
   };
   window.Veiculos = {
     ir: (tela, dados) => { if (TELA_DO_APP[tela]) A().ir(TELA_DO_APP[tela], dados); },
+    abrirRegistro: (id) => A().ir('gasto', { id }), // v23: tocar numa média do relatório abre o abastecimento
     _util: { veiculoAtivo, gastosDo, abrirCalendario, definirData, compartilhado, outrosVeiculos }
   };
   window.Banco = {
