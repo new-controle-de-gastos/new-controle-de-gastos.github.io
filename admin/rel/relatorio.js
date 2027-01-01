@@ -586,27 +586,28 @@ const Relatorio = (() => {
         const aberto = R.abertos.has(chave) && dadosG.qtd > 0;
         let h = `<div class="grupo${aberto ? ' aberto' : ''}"><button type="button" class="grupo-topo" data-grupo="${chave}"${dadosG.qtd ? '' : ' disabled'}>` +
           `<span>${titulo} <small>(${dadosG.qtd})</small></span><span><b>${brl(dadosG.total)}</b>${dadosG.qtd ? ` <span class="setinha">${aberto ? '▲' : '▼'}</span>` : ''}</span></button>`;
-        if (aberto) h += cab + dadosG.itens.map(linha).join('');
+        if (aberto) h += `<div class="tab-rel ${chave}">` + cab + dadosG.itens.map(linha).join('') + '</div>'; // v34: as colunas do tamanho do que está escrito
         return h + '</div>';
       };
       const esc = App().esc;
       html += grupo('abast', '⛽ Abastecimentos', g.abastecimentos,
         '<div class="lin4 cab"><span>Data</span><span>Valor litro</span><span>Litros</span><span>Total</span></div>',
-        r => `<div class="lin4"><span>${dataAA(r.data)}</span><span>${Number(r.precoLitro) > 0 ? 'R$ ' + num(r.precoLitro, 3) + '/L' : '—'}</span>` +
-          `<span>${litros(r) ? num(r.litros, 3) + ' L' : '—'}</span><b>${brl(valor(r))}</b></div>`);
+        r => `<div class="lin4 vai"${abreReg(r)}><span>${dataAA(r.data)}</span><span>${Number(r.precoLitro) > 0 ? 'R$ ' + num(r.precoLitro, 3) + '/L' : '—'}</span>` +
+          `<span>${litros(r) ? num(r.litros, 3) + ' L' : '—'}</span><b>${brl(valor(r))}</b>${IR}</div>`);
       html += grupo('manut', '🔧 Manutenções', g.manutencoes,
         '<div class="lin4 cab"><span>Data</span><span>Descrição</span><span>Km</span><span>Total</span></div>',
         r => {
-          // V12: com 2 itens ou mais, tocar na linha abre a lista dos itens logo abaixo
+          // V12: com 2 itens ou mais, a lista dos itens abre logo abaixo. v34: tocando na descrição; o resto da linha abre a manutenção
           const varios = (r.itens || []).filter(i => i && i.nome).length >= 2;
           const ab = varios && R.itensAbertos.has(r.id);
-          return `<div class="lin4${varios ? ' tem-itens' : ''}${ab ? ' aberta' : ''}"${varios ? ` data-itens="${esc(r.id)}" role="button" tabindex="0"` : ''}>` +
-            `<span>${dataAA(r.data)}</span><span class="quebra">${esc(nomeManutencaoRel(r))}${varios ? `<span class="seta-it">${ab ? '▲' : '▼'}</span>` : ''}</span>` +
-            `<span>${temKm(r) ? km(r.hodometro) : '—'}</span><b>${brl(valor(r))}</b></div>` + (ab ? caixaItensMan(r) : '');
+          return `<div class="lin4 vai${varios ? ' tem-itens' : ''}${ab ? ' aberta' : ''}"${abreReg(r)}><span>${dataAA(r.data)}</span>` +
+            (varios ? `<span class="quebra it" data-itens="${esc(r.id)}" role="button" tabindex="0" aria-expanded="${ab}"><span>${esc(nomeManutencaoRel(r))}</span><span class="seta-it">${ab ? '▲' : '▼'}</span></span>`
+              : `<span class="quebra">${esc(nomeManutencaoRel(r))}</span>`) +
+            `<span>${temKm(r) ? km(r.hodometro).replace(/\s*km$/, '') : '—'}</span><b>${brl(valor(r))}</b>${IR}</div>` + (ab ? caixaItensMan(r) : '');
         });
       html += grupo('desp', '🧾 Despesas', g.despesas,
         '<div class="lin3 cab"><span>Data</span><span>Tipo</span><span>Total</span></div>',
-        r => `<div class="lin3"><span>${dataAA(r.data)}</span><span>${esc(NOME_TIPO[r.tipo] || r.tipo)}</span><b>${brl(valor(r))}</b></div>`);
+        r => `<div class="lin3 vai"${abreReg(r)}><span>${dataAA(r.data)}</span><span>${esc(NOME_TIPO[r.tipo] || r.tipo)}</span><b>${brl(valor(r))}</b>${IR}</div>`);
       html += `<div class="total-rel">Total <b>${brl(g.total)}</b></div><p class="dica centro">Arraste para o lado para ver o gráfico.</p>`;
     } else {
       const maior = Math.max(g.abastecimentos.total, g.manutencoes.total, g.despesas.total) || 1;
@@ -641,6 +642,7 @@ const Relatorio = (() => {
   }
   /** v33: tocar na linha abre o abastecimento; o "voltar" cai no mesmo ponto do relatório. */
   const abreReg = (r) => (r && r.id ? ` data-reg="${App().esc(r.id)}" role="button" tabindex="0"` : '');
+  const IR = '<i aria-hidden="true">›</i>';
   function linhaDetalhe(r) {
     return `<div class="det-lin vai"${abreReg(r)}><span>${dataAA(r.data)}</span><span>${temKm(r) ? km(r.hodometro) : '—'}</span>` +
       `<span>${litros(r) ? num(r.litros, 1) + ' L' : '—'}</span><span>${Number(r.precoLitro) > 0 ? 'R$ ' + num(r.precoLitro, 2) + '/L' : '—'}</span><i aria-hidden="true">›</i></div>`;
@@ -789,6 +791,8 @@ const Relatorio = (() => {
         window.scrollTo(0, y);
         return;
       }
+      const g = e.target.closest('[data-reg]'); // v34: o resto da linha abre o gasto
+      if (g) { Veiculos.abrirRegistro(g.dataset.reg); return; }
       const b = e.target.closest('button');
       if (!b) return;
       if (b.classList.contains('campo-data')) { U().abrirCalendario(b); return; }

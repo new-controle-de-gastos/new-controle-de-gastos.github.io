@@ -19,7 +19,7 @@ if (typeof Base === 'undefined' || typeof AdminFundo === 'undefined' || typeof I
   setTimeout(() => Promise.all(['./', './base.js', './instalar.js', './admin-fundo.js', './admin.js'].map(u => fetch(u, { cache: 'reload' }))).catch(() => { /* sem internet: tenta de novo */ }).then(() => location.reload()), n ? 15000 : 1500);
   throw new Error('a página é de uma versão e os arquivos são de outra');
 }
-const VERSAO_ADMIN = '23'; // (o mesmo número vai no admin-fundo.js e no sw.js)
+const VERSAO_ADMIN = '24'; // (o mesmo número vai no admin-fundo.js e no sw.js)
 const nomeDaVersao = (v) => (/^\d/.test(String(v)) ? 'v' : 'V') + v; // como aparece na tela: "v18"
 
 // v17: os erros do próprio Administrador ficam anotados neste aparelho (só os 10 últimos) e vão junto com o próximo pedido do 🐞
@@ -1088,13 +1088,14 @@ const ErrosApp = (() => {
     const audio = arqs.some(a => a.tipo === 'audio');
     let desc = l.descricao || ((l.itens || []).map(i => i.nome).filter(Boolean).join(', '));
     if (!desc) desc = l.status === 'aguardando_ia' ? (l.origem === 'arquivo' ? 'Arquivo aguardando leitura' : l.origem === 'foto' ? 'Nota aguardando leitura' : 'Áudio aguardando interpretação')
-      : l.status === 'erro_ia' ? (l.origem === 'arquivo' ? 'Arquivo não lido' : l.origem === 'foto' ? 'Nota não lida' : 'Áudio não interpretado') : (l.categoria || 'Lançamento');
+      : l.status === 'erro_ia' ? (l.origem === 'arquivo' ? 'Arquivo não lido' : l.origem === 'foto' ? 'Nota não lida' : 'Áudio não interpretado') : l.descAuto === 'nada' ? 'A nota não diz o produto' : (l.categoria || 'Lançamento');
+    const loja = l.estabelecimento && chaveNome(l.estabelecimento) !== chaveNome(desc) ? l.estabelecimento : ''; // v24: a descrição é o que foi comprado; a loja, na linha de baixo
     const icones = (l.origem === 'arquivo' ? '📄' : l.origem === 'foto' ? '🧾' : fotos ? '📷' : '') + (audio ? '🎤' : '') + (l.lat != null ? '📍' : '');
     const meta = [hora(l.dataHora), l.categoria, l.meioPagamento].filter(Boolean).join(' · ');
     const selos = [];
     if (situacao(l) !== 'confirmado') selos.push(seloSit(l));
     else if (ehNota(l)) selos.push(seloFonte(l));
-    return `<div class="cartao${l.excluido ? ' excluido' : ''}${abertoNaLista() === l.id ? ' sel' : ''}" data-lanc="${esc(l.id)}"><div class="corpo"><div class="desc">${esc(desc)}</div>` +
+    return `<div class="cartao${l.excluido ? ' excluido' : ''}${abertoNaLista() === l.id ? ' sel' : ''}" data-lanc="${esc(l.id)}"><div class="corpo"><div class="desc">${esc(desc)}</div>${loja ? `<div class="loja">${esc(loja)}</div>` : ''}` +
       `<div class="meta"><span class="quem">${esc(primeiroNome(l.participante))}</span>${esc(meta)} ${icones}</div></div>` +
       `<div class="direita"><span class="valor">${l.valorTotal != null ? brl(l.valorTotal) : '—'}</span>${selos.join('')}</div></div>`;
   }
@@ -1501,7 +1502,7 @@ const ErrosApp = (() => {
     const arqs = D.arquivos[id] || [];
     $('lanc-ver-sub').textContent = l.participante + (l.aparelhoId ? ' · ' + (celularTexto(D.aparelhos.find(a => a.aparelhoId === l.aparelhoId)) || 'celular') : '');
     const lin = (a, b) => b ? `<div class="lin"><span>${a}</span><span>${b}</span></div>` : '';
-    let html = `<div class="vtopo"><div class="linha1"><div class="n">${esc(l.descricao || '(sem descrição)')}</div><b>${brl(l.valorTotal)}</b></div>` +
+    let html = `<div class="vtopo"><div class="linha1"><div class="n">${esc(l.descricao || (l.descAuto === 'nada' ? '(a nota não diz o produto)' : '(sem descrição)'))}</div><b>${brl(l.valorTotal)}</b></div>` +
       `<div class="s">${dataHora(l.dataHora)}${Hora.explica(instanteDe(l)) ? ' <small>' + esc(Hora.explica(instanteDe(l))) + '</small>' : ''} · ${seloSit(l)} ${seloFonte(l)}</div>${l.excluido ? `<div style="margin-top:6px">${prazoHtml(l.excluidoEm)}</div>` : ''}</div>`;
     html += '<div class="det">' +
       lin('Participante', esc(l.participante)) + lin('Categoria', (esc(l.categoria) || '—') + (l.catAprendida ? ' ✨' : '')) + lin('Pagamento', esc([l.meioPagamento, l.banco].filter(Boolean).join(' · ')) || '—') +
@@ -2459,7 +2460,7 @@ function lerItensEd() {
       `<button type="button" data-ir="lixo"><span class="ic">🗑️</span>Excluídos<span class="x">${prox != null ? '⏳ próximo em ' + plural(prox, '1 dia', '# dias') : 'vazio'} ${badge(lixo.length)}</span></button>` +
       `<button type="button" data-ir="melh"><span class="ic">🐞</span>Melhorias<span class="x">${melh ? '' : 'nada novo'} ${badge(melh)}</span></button>` +
       `<button type="button" data-ir="ia"><span class="ic">🤖</span>IA<span class="x">${fila ? plural(fila, '1 na fila', '# na fila') : 'fila vazia'}</span></button>` +
-      `<button type="button" data-ir="avisos"><span class="ic">🔔</span>Avisos no celular<span class="x">${AV.ligadoAqui ? 'ligado neste celular' : 'pedidos, senhas e cadastros'}</span></button>` +
+      `<button type="button" data-ir="avisos"><span class="ic">🔔</span>Avisos no celular<span class="x">${AV.ligadoAqui ? 'ligado neste celular' : 'versões, pedidos e senhas'}</span></button>` +
       '<button type="button" data-baixar-excel><span class="ic">📊</span>Baixar tudo em Excel<span class="x">›</span></button></div>' + // v21
       '<div class="secao">Configurar</div><div class="menu-lista">' +
       '<button type="button" data-ir="listas"><span class="ic">🏷️</span>Listas<span class="x">categorias e pagamentos</span></button>' +
@@ -3632,6 +3633,7 @@ function lerItensEd() {
   try { AV.abrirDepois = new URLSearchParams(location.search).get('abrir') || ''; } catch (e) { AV.abrirDepois = ''; }
   try { AV.ligadoAqui = localStorage.getItem(Base.chave('adm_avisos')) === '1'; } catch (e) { AV.ligadoAqui = false; }
   const TIPOS_AVISO = [
+    ['versao', '🚀 Versão nova', 'quando sai uma versão do app ou do Administrador'], // v24
     ['melhoria', '🐞 Pedido de melhoria ou correção', ''],
     ['senha', '🔑 Pedido de código para trocar a senha', 'você manda o código pelo WhatsApp'],
     ['cadastro', '👤 Conta nova ou pessoa pedindo para voltar', 'quando alguém cria uma conta, ou um excluído pede para voltar'], // v17
@@ -3677,12 +3679,12 @@ function lerItensEd() {
       html += '<div class="alerta-caixa vermelho"><span>As notificações deste app estão bloqueadas. Libere nas configurações do Chrome (Notificações) ou no cadeado ao lado do endereço, e volte aqui.</span></div>';
     } else if (meu) {
       html += `<div class="av-status">✅ Este celular recebe avisos (${esc(meu.aparelho || 'este aparelho')}).</div><h4>Avisar quando chegar</h4>` +
-        TIPOS_AVISO.map(([k, t, s]) => `<button type="button" class="av-lin" data-av-tipo="${k}" role="switch" aria-checked="${meu.tipos[k]}"><span>${t}${s ? `<small>${s}</small>` : ''}</span>` +
-          `<span class="chave${meu.tipos[k] ? ' on' : ''}"></span></button>`).join('') +
+        TIPOS_AVISO.map(([k, t, s]) => `<button type="button" class="av-lin" data-av-tipo="${k}" role="switch" aria-checked="${meu.tipos[k] !== false}"><span>${t}${s ? `<small>${s}</small>` : ''}</span>` +
+          `<span class="chave${meu.tipos[k] !== false ? ' on' : ''}"></span></button>`).join('') +
         '<div class="botoes-linha"><button class="botao pequeno" type="button" data-av-teste>Mandar um aviso de teste</button></div><div data-av-msg></div>';
       html += '</div><div class="caixa" id="av-diag">' + htmlDiag(); // v7: testar passo a passo
     } else {
-      html += '<h4>Avisos neste celular</h4><p class="dica-txt">Receba um aviso no celular, mesmo com o app fechado, quando chegar um pedido de melhoria, um pedido de código de senha, uma conta nova ou alguém excluído pedindo para voltar.</p>' +
+      html += '<h4>Avisos neste celular</h4><p class="dica-txt">Receba um aviso no celular, mesmo com o app fechado, quando sair uma versão nova, chegar um pedido de melhoria, um pedido de código de senha, uma conta nova ou alguém excluído pedindo para voltar.</p>' +
         '<button class="botao primario" type="button" data-av-ligar>🔔 Ligar os avisos neste celular</button><div data-av-msg></div>';
     }
     html += '</div>';
@@ -3881,7 +3883,7 @@ function lerItensEd() {
   });
   /** Tocou no aviso: abre a tela certa (pedidos de melhoria, de senha ou de cadastro). */
   function abrirPeloAviso(dest) {
-    const tela = { melhorias: 'melh', senhas: 'pessoas', pessoas: 'pessoas', avisos: 'avisos' }[dest];
+    const tela = { melhorias: 'melh', senhas: 'pessoas', pessoas: 'pessoas', avisos: 'avisos', versoes: 'versoes' }[dest]; // v24: versoes
     if (!tela) return;
     if (PORTAO || TELA === 'entrar' || !D) { AV.abrirDepois = dest; return; }
     AV.abrirDepois = '';

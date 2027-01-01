@@ -375,8 +375,10 @@ const Pneus = (() => {
       `${mm ? `<small class="mm">${esc(mm)}</small>` : ''}</span></div>`;
   }
 
-  function linhaTq(titulo, meta, direita) {
-    return `<div class="tanque"><div><div class="tq-datas">${titulo}</div><div class="tq-meta">${meta}</div></div><div class="tq-kml">${direita}</div></div>`;
+  /** reg: a manutenção em que a troca foi lançada (v34: tocar na linha abre ela; a troca antiga, informada à mão, não tem). */
+  function linhaTq(titulo, meta, direita, reg) {
+    return `<div class="tanque${reg ? ' abre' : ''}"${reg ? ` data-reg="${esc(reg)}" role="button" tabindex="0"` : ''}><div><div class="tq-datas">${titulo}</div><div class="tq-meta">${meta}</div></div>` +
+      `<div class="tq-kml">${direita}${reg ? ' <span class="tq-ir" aria-hidden="true">›</span>' : ''}</div></div>`;
   }
 
   async function desenhar() {
@@ -410,7 +412,7 @@ const Pneus = (() => {
       const marca = [g.e.marca, g.e.medida].filter(Boolean).join(' ');
       const meta = [g.e.data ? 'desde ' + dataBR(g.e.data) : '', g.e.km != null ? `(${fmtKm(g.e.km)})` : ''].filter(Boolean).join(' ') +
         (g.e.data && tempo(g.e.data, hoje) ? ' · ' + tempo(g.e.data, hoje) : '');
-      html += linhaTq(esc(nomeGrupo(g.pos) + (marca ? ' · ' + marca : '')), meta, km == null ? '—' : km < 100 ? 'novos' : fmtKm(km));
+      html += linhaTq(esc(nomeGrupo(g.pos) + (marca ? ' · ' + marca : '')), meta, km == null ? '—' : km < 100 ? 'novos' : fmtKm(km), g.e.regId);
     });
     if (!moto && !h.atual.estepe) html += '<div class="pn-evento">Estepe: nenhuma troca registrada.</div>';
     html += '</div>';
@@ -430,7 +432,7 @@ const Pneus = (() => {
         const datas = (g.de.data && g.ate.data ? `${dataBR(g.de.data)} → ${dataBR(g.ate.data)}` : '') + (t ? ' · ' + t : '');
         const kms = g.de.km != null && g.ate.km != null ? `de ${fmtKm(g.de.km).replace(' km', '')} a ${fmtKm(g.ate.km)}` : '';
         const porKm = g.de.valorPorPneu != null && g.km > 0 ? ' · R$ ' + (g.de.valorPorPneu * g.pos.length / g.km).toFixed(3).replace('.', ',') + '/km' : '';
-        html += linhaTq(esc(nomeGrupo(g.pos) + (marca ? ' · ' + marca : '')), [datas, kms + porKm].filter(Boolean).join('<br>'), g.km != null ? fmtKm(g.km) : '—');
+        html += linhaTq(esc(nomeGrupo(g.pos) + (marca ? ' · ' + marca : '')), [datas, kms + porKm].filter(Boolean).join('<br>'), g.km != null ? fmtKm(g.km) : '—', g.de.regId);
       });
       const comKm = h.vidas.filter(x => x.pos !== 'estepe' && x.km != null && x.km > 0);
       if (comKm.length) {
@@ -529,6 +531,8 @@ const Pneus = (() => {
         window.scrollTo(0, y);
         return;
       }
+      const g = t.closest('[data-reg]'); // v34
+      if (g) { Veiculos.abrirRegistro(g.dataset.reg); return; }
       if (!RP.antiga) return;
       const pa = t.closest('[data-pa]');
       const pp = t.closest('[data-pa-pos]');

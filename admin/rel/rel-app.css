@@ -1217,3 +1217,31 @@
 /* v31: o botão da ordem não aperta mais a primeira linha (Média por tanque) */
 .rel-app .grupo-titulo:has(> .ordem-btn) { display: flex; align-items: center; justify-content: space-between; gap: 8px 10px; flex-wrap: wrap; margin-bottom: 8px; }
 .rel-app .grupo-titulo:has(> .ordem-btn) .ordem-btn { float: none; margin: 0; flex: none; }
+
+/* v33: tocar na média (ou na linha da lista) abre o abastecimento */
+.rel-app .det-lin { grid-template-columns: 1fr 1.15fr 0.8fr 1fr 12px; }
+.rel-app .det-lin span:nth-child(4) { text-align: right; }
+.rel-app .det-lin.vai { align-items: center; cursor: pointer; padding: 8px 0; }
+.rel-app .det-lin.vai i { font-style: normal; font-size: 21px; line-height: 1; color: var(--t-2f6fb0); }
+.rel-app .tq-ir { font-size: 24px; font-weight: 400; line-height: 1; color: var(--t-2f6fb0); margin-left: 3px; vertical-align: -2px; }
+
+/* v34: as linhas do relatório de Gastos (e as trocas do de Pneus) abrem o gasto. Na manutenção com 2 itens ou mais, a descrição abre os itens */
+.rel-app .lin4 { grid-template-columns: minmax(56px, .8fr) minmax(0, 1.5fr) minmax(56px, .85fr) minmax(76px, 1fr) 9px; gap: 7px; }
+.rel-app .lin3 { grid-template-columns: .9fr 1.2fr 1fr 9px; gap: 7px; }
+@supports (grid-template-columns: subgrid) {
+  .rel-app .tab-rel { display: grid; grid-template-columns: auto minmax(0, 1fr) auto auto 9px; column-gap: 7px; }
+  .rel-app .tab-rel.abast { grid-template-columns: repeat(4, auto) 9px; justify-content: space-between; column-gap: 4px; }
+  .rel-app .tab-rel.desp { grid-template-columns: .9fr 1.2fr auto 9px; }
+  .rel-app .tab-rel > * { grid-column: 1 / -1; min-width: 0; }
+  .rel-app .tab-rel > .lin4, .rel-app .tab-rel > .lin3 { grid-template-columns: subgrid; column-gap: inherit; }
+}
+.rel-app .lin4.vai, .rel-app .lin3.vai { align-items: center; cursor: pointer; padding: 11px 0; }
+.rel-app .lin4.vai > *, .rel-app .lin3.vai > b { white-space: nowrap; }
+.rel-app .lin4.vai > i, .rel-app .lin3.vai > i { font-style: normal; font-size: 21px; line-height: .8; color: var(--t-2f6fb0); }
+.rel-app .lin4.vai > .quebra { white-space: normal; hyphens: auto; line-height: 1.3; }
+.rel-app .lin4 .quebra.it { position: relative; align-self: stretch; display: flex; align-items: center; justify-content: space-between; gap: 4px; margin: -6px 0; padding: 6px 7px; border: 1px solid var(--l-cfdae6); border-radius: 9px; background: var(--f-eef3f8); font-weight: 600; }
+.rel-app .lin4 .quebra.it::after { content: ''; position: absolute; inset: -6px -3px; }
+.rel-app .lin4 .quebra.it > span:first-child { min-width: 0; }
+.rel-app .lin4 .quebra.it .seta-it { margin: 0; flex: none; }
+@media (max-width: 390px) { .rel-app .lin4 .quebra.it { display: block; align-self: center; padding: 6px; } .rel-app .lin4 .quebra.it .seta-it { margin-left: 4px; } }
+@media (max-width: 345px) { .rel-app .tab-rel { font-size: 12px; } .rel-app .tab-rel .lin4 { font-size: 12px; } .rel-app .lin4 .quebra.it { padding: 6px 4px; } }

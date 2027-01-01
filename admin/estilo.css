@@ -159,6 +159,7 @@ input:focus, select:focus { outline: 2px solid var(--l-9fbfdf); border-color: va
 }
 .cartao:active { background: var(--f-azul-claro); }
 .cartao .desc { font-weight: 600; }
+.cartao .loja { font-size: 13.5px; margin-top: 3px; color: var(--t-texto); overflow-wrap: anywhere; }
 .cartao .meta { color: var(--t-cinza); font-size: 13px; margin-top: 3px; }
 .cartao .valor { font-weight: 700; color: var(--t-azul); white-space: nowrap; font-variant-numeric: tabular-nums; }
 .cartao .direita { text-align: right; display: flex; flex-direction: column; align-items: flex-end; gap: 6px; }
