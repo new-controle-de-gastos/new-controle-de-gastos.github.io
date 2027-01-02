@@ -4,7 +4,7 @@
 //  Ao publicar uma versão nova, aumente o número abaixo.
 //  Só mexe nos caches que começam com "admin-" (os do app das pessoas ficam). VX1: os do teste começam com "vx1-admin-".
 // =====================================================================
-const NUMERO = '24';
+const NUMERO = "25"; // (v25: com aspas duplas de propósito, só desta vez: o servidor não reconhece e não manda o aviso de versão nova. Tocar nele, na v24, prenderia a atualização por 5 minutos)
 // VX1: (se estes dois arquivos não carregarem, esta versão não entra: o navegador tenta de novo na próxima vez que o app abrir)
 importScripts('./config.js', './base.js?v=' + NUMERO);
 const COMECO = Base.cache;
@@ -107,17 +107,20 @@ self.addEventListener('push', (e) => {
 self.addEventListener('notificationclick', (e) => {
   e.notification.close();
   const abrir = (e.notification.data && e.notification.data.abrir) || '';
-  e.waitUntil((async () => {
+  // v25: no Android, com o app instalado, o navegador abre o app mas nunca responde ao openWindow: esta versão ficava "ocupada" por 5 minutos, e a nova não entrava
+  const ateTresSegundos = (p) => Promise.race([p.catch(() => null), new Promise(ok => setTimeout(ok, 3000))]);
+  e.waitUntil(ateTresSegundos((async () => {
     const lista = await self.clients.matchAll({ type: 'window', includeUncontrolled: true });
     for (const c of lista) {
       if (c.url.indexOf(self.registration.scope) === 0) { c.postMessage({ tipo: 'abrir', abrir }); return c.focus(); }
     }
     return self.clients.openWindow('./' + (abrir ? '?abrir=' + encodeURIComponent(abrir) : ''));
-  })());
+  })()));
 });
 
 self.addEventListener('message', (e) => {
   if (e.data === 'atualizar') self.skipWaiting();
+  if (e.data && e.data.tipo === 'numero' && e.ports[0]) e.ports[0].postMessage(NUMERO); // v25: a página pergunta que versão é esta
 });
 
 // VX1: o navegador não pode ficar 10 minutos com o endereço antigo na memória: ele pergunta aqui toda vez que o app abre
@@ -133,7 +136,7 @@ self.addEventListener('fetch', (e) => {
 
   // config.js: sempre tenta o da internet primeiro (para o endereço do servidor valer na hora). Se demorar mais de 2,5 s, usa a cópia guardada.
   if (url.pathname.endsWith('/config.js')) {
-    const daRede = fetch(req, { cache: 'no-cache' }).then((resp) => { // (confere com a internet: o navegador guarda por 10 minutos)
+    const daRede = fetch(req, { cache: 'no-cache', signal: AbortSignal.timeout(20000) }).then((resp) => { // (confere com a internet: o navegador guarda por 10 minutos. v25: no máximo 20 segundos, para não prender a versão quando a internet está ruim)
       if (resp && resp.ok) { const copia = resp.clone(); e.waitUntil(caches.open(VERSAO).then(c => c.put('./config.js', copia)).catch(() => { /* sem espaço */ })); }
       return resp;
     });

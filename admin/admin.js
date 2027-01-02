@@ -19,7 +19,7 @@ if (typeof Base === 'undefined' || typeof AdminFundo === 'undefined' || typeof I
   setTimeout(() => Promise.all(['./', './base.js', './instalar.js', './admin-fundo.js', './admin.js'].map(u => fetch(u, { cache: 'reload' }))).catch(() => { /* sem internet: tenta de novo */ }).then(() => location.reload()), n ? 15000 : 1500);
   throw new Error('a página é de uma versão e os arquivos são de outra');
 }
-const VERSAO_ADMIN = '24'; // (o mesmo número vai no admin-fundo.js e no sw.js)
+const VERSAO_ADMIN = '25'; // (o mesmo número vai no admin-fundo.js e no sw.js)
 const nomeDaVersao = (v) => (/^\d/.test(String(v)) ? 'v' : 'V') + v; // como aparece na tela: "v18"
 
 // v17: os erros do próprio Administrador ficam anotados neste aparelho (só os 10 últimos) e vão junto com o próximo pedido do 🐞
@@ -650,7 +650,7 @@ const ErrosApp = (() => {
   const RAIZES = ['inicio', 'lanc', 'pessoas', 'veiculos', 'mais'];
   const ABA_DE = {
     'lanc-ver': 'lanc', 'lanc-editar': 'lanc', pessoa: 'pessoas', veiculo: 'veiculos', gasto: 'veiculos', 'gasto-editar': 'veiculos',
-    'veiculo-editar': 'veiculos', rel: 'veiculos', 'rel-gastos': 'veiculos', 'rel-desempenho': 'veiculos', 'rel-pneus': 'veiculos', lixo: 'mais', versoes: 'mais', mudanca: 'mais', melh: 'mais', ia: 'mais', listas: 'mais', convite: 'mais', aparelhos: 'mais'
+    'veiculo-editar': 'veiculos', rel: 'veiculos', 'rel-gastos': 'veiculos', 'rel-desempenho': 'veiculos', 'rel-pneus': 'veiculos', lixo: 'mais', versoes: 'mais', mercados: 'mais', mudanca: 'mais', melh: 'mais', ia: 'mais', listas: 'mais', convite: 'mais', aparelhos: 'mais'
   };
   let TELA = 'entrar';
   let DADOS = {};
@@ -1220,7 +1220,7 @@ const ErrosApp = (() => {
     $('ini-versao').textContent = nomeDaVersao(VERSAO_ADMIN);
     $('ini-sub').textContent = 'Controle de Gastos · atualizado ' + (carregadoEm ? quandoCurto(carregadoEm).replace(/^hoje, /, 'às ') : '');
     let html = htmlDrive(); // v12
-    if (swEsperando) html += '<div class="alerta-caixa azul"><span>Há uma nova versão do app do administrador.</span><button class="botao pequeno" data-acao="atualizar-app" type="button">Atualizar</button></div>';
+    if (swEsperando || versaoJaEntrou) html += `<div class="alerta-caixa azul"><span>Há uma nova versão do app do administrador.</span><button class="botao pequeno" data-acao="atualizar-app" type="button"${trocandoVersao ? ' disabled' : ''}>${trocandoVersao ? 'Atualizando…' : 'Atualizar'}</button></div>`;
     html += BLOQUEADO && InstalarAdm.situacao() === 'menu' ? htmlBloqueado() : InstalarAdm.lembrete(); // VX2.3
     html += alertaMudanca(); // v18
     html += alertaVersoes(); // VX2
@@ -1269,7 +1269,7 @@ const ErrosApp = (() => {
     }
     const gd = e.target.closest('[data-gastos-de]');
     if (gd) { Object.keys(F).forEach(k => { F[k] = ''; }); F.de = gd.dataset.gastosDe; F.ate = chaveDia(Date.now()); LANC_ABA = 'lista'; irAba('lanc'); return; }
-    if (e.target.closest('[data-acao="atualizar-app"]') && swEsperando) { pedimosAtualizacao = true; swEsperando.postMessage('atualizar'); }
+    if (e.target.closest('[data-acao="atualizar-app"]')) trocarDeVersao();
   });
 
   // ---------------- Lançamentos (lista e resumo) ----------------
@@ -1919,7 +1919,7 @@ function lerItensEd() {
       `<div class="lin"><span>Senha alterada</span><span>${c.senhaAlteradaEm ? dataHora(c.senhaAlteradaEm) : '—'}</span></div></div>`;
     if (D.versoes) { // VX2: quem recebe as versões novas do app antes dos outros
       html += '<div class="menu-lista">' + (c.organizador ? '<div class="lin-fixa"><span class="ic">🧪</span><span>Recebe as versões novas antes<small>O organizador sempre recebe.</small></span></div>'
-        : `<button type="button" data-testador="${esc(c.id)}"><span class="ic">🧪</span><span>Recebe as versões novas antes<small>Para testar, antes de você liberar para todos.</small></span><span class="x"><span class="interruptor${ehTestador(c) ? ' on' : ''}" role="switch" aria-checked="${ehTestador(c)}"></span></span></button>`) + '</div>';
+        : `<button type="button" data-testador="${esc(c.id)}"><span class="ic">🧪</span><span>Recebe as versões novas antes<small>Para testar, antes de você liberar para todos.</small></span><span class="x"><span class="interruptor${ehTestador(c) ? ' on' : ''}" role="switch" aria-checked="${ehTestador(c)}"></span></span></button>`) + (D.mercados && !c.organizador ? botaoMercados(c, 'Comparar mercados', '🛒') : '') + '</div>';
     }
     html += '<div class="acoes"><button class="botao" type="button" data-nova-senha>🔑 Definir nova senha</button>' +
       (c.organizador ? '<button class="botao" type="button" disabled>★ É o organizador</button>' : '<button class="botao" type="button" data-organizador>★ Tornar organizador</button>') + '</div>' +
@@ -1955,6 +1955,7 @@ function lerItensEd() {
       return;
     }
     if (t.closest('[data-testador]')) { await marcarTestador(c); return; } // VX2
+    if (t.closest('[data-mercados]')) { await ligarMercados(c); return; } // v25
     if (t.closest('[data-nova-senha]')) {
       const v = await pedirTexto('Nova senha para ' + c.nome, 'Use pelo menos 4 caracteres (pode ser só números). Depois passe a senha para a pessoa. Os celulares já conectados continuam funcionando.', { botao: 'Salvar senha' });
       if (v == null) return;
@@ -2466,6 +2467,7 @@ function lerItensEd() {
       '<button type="button" data-ir="listas"><span class="ic">🏷️</span>Listas<span class="x">categorias e pagamentos</span></button>' +
       '<button type="button" data-ir="convite"><span class="ic">🔗</span>Link de convite<span class="x">›</span></button>' +
       (D.versoes ? `<button type="button" data-ir="versoes"><span class="ic">🚀</span>Versões do app<span class="x">${esc(resumoVersoes())}</span></button>` : '') + // VX2
+      (D.mercados ? `<button type="button" data-ir="mercados"><span class="ic">🛒</span>Comparar mercados<span class="x">${resumoMercados()}</span></button>` : '') + // v25
       '<button type="button" data-ir="aparelhos"><span class="ic">📱</span>Aparelhos conectados<span class="x">deste app</span></button>' +
       (Base.novo() ? '<button type="button" data-conferir><span class="ic">🔌</span>Conferir as ligações<span class="x">banco, fotos, IA…</span></button>' : '') + // VX1
       // v16: a biometria deste celular fica aqui (antes era a seção "Segurança", lá em cima)
@@ -3600,6 +3602,29 @@ function lerItensEd() {
     if (e.target.closest('[data-ler-site]')) lerVersoesDoSite(true);
   });
 
+  // ---------------- v25: quem tem o Comparar mercados ----------------
+  const temMercados = (c) => !!(c.organizador || (D.mercados || []).includes(c.id)), comMercados = () => (D.contas || []).filter(c => !c.excluido && !c.organizador && temMercados(c));
+  const resumoMercados = () => { const n = comMercados().length; return n ? 'você e mais ' + n : 'só você'; };
+  const interruptor = (sim) => `<span class="x"><span class="interruptor${sim ? ' on' : ''}" role="switch" aria-checked="${!!sim}"></span></span>`;
+  /** A versão do app no celular que a pessoa usou por último (a função existe da v35 em diante). */
+  function versaoDaPessoa(c) { const a = (c.aparelhos || []).filter(x => x.conectado && x.versaoApp).sort((x, y) => y.ultimoUso - x.ultimoUso)[0]; return a ? { nome: nomeDaVersao(String(a.versaoApp).toUpperCase()), n: Number(String(a.versaoApp).replace(/\D/g, '')) || 0 } : null; }
+  function textoMercados(c) { const v = versaoDaPessoa(c); return !temMercados(c) ? 'não aparece no app' : !v ? 'aparece quando entrar no app' : v.n >= 35 ? 'já aparece no app' : `o app está na ${esc(v.nome)}: aparece quando ele atualizar`; }
+  const botaoMercados = (c, titulo, ic) => `<button type="button" data-mercados="${esc(c.id)}"><span class="ic">${ic}</span><span>${titulo}<small>${textoMercados(c)}</small></span>${interruptor(temMercados(c))}</button>`;
+  RENDER.mercados = () => {
+    if (!D.mercados) { $('mercados-corpo').innerHTML = '<div class="vazio-adm">O servidor ainda não foi atualizado.</div>'; return; }
+    const V = D.versoes, falta = V && V.liberada && !(Number(String(V.liberada).replace(/\D/g, '')) >= 35); $('mercados-sub').textContent = 'quem tem: ' + resumoMercados();
+    $('mercados-corpo').innerHTML = '<div class="caixa" style="margin-top:12px"><p class="dica-txt">A pessoa anota os preços em dois mercados, pela câmera, digitando ou falando, e o app diz o que comprar em cada um. Só aparece para quem você ligar aqui.</p></div>' +
+      (falta ? '<div class="alerta-caixa azul"><span>🚀 Isso só existe da <b>v35</b> em diante, e ela ainda não está liberada para todos.</span><button class="botao pequeno" data-ir="versoes" type="button">Ver</button></div>' : '') +
+      '<div class="secao">Quem tem</div><div class="menu-lista">' + (D.contas || []).filter(c => !c.excluido).sort((a, b) => (b.organizador ? 1 : 0) - (a.organizador ? 1 : 0) || a.nome.localeCompare(b.nome, 'pt-BR')).map(c => (c.organizador
+        ? `<div class="lin-fixa"><span class="ic">★</span><span>${esc(c.nome)}<small>é o organizador: sempre tem</small></span></div>` : botaoMercados(c, esc(c.nome), '👤'))).join('') + '</div>' +
+      '<div class="caixa"><p class="dica-txt">Ao desligar, a função some do app da pessoa. O que ela anotou fica guardado: se você ligar de novo, volta tudo.</p></div>';
+  };
+  async function ligarMercados(c) {
+    const sim = !temMercados(c), r = await tentar(chamar('admMercados', c.id, sim), sim ? primeiroNome(c.nome) + ' agora tem o Comparar mercados.' : primeiroNome(c.nome) + ' não tem mais o Comparar mercados.');
+    if (r) { D.mercados = r; redesenhar(); }
+  }
+  $('mercados-corpo').addEventListener('click', async (e) => { const t = e.target.closest('[data-mercados]'), c = t && contaPorId(t.dataset.mercados); if (c) await ligarMercados(c); if (e.target.closest('[data-ir="versoes"]')) ir('versoes'); });
+
   // ---------------- Convite ----------------
   RENDER.convite = () => {
     const c = D.convite || {};
@@ -4368,21 +4393,69 @@ function lerItensEd() {
   //  Instalação e versão nova do app
   // ------------------------------------------------------------------
   let swEsperando = null;
-  let pedimosAtualizacao = false;
+  let pedimosAtualizacao = ''; // a tela em que a troca foi pedida ('' = não foi)
+  let trocandoVersao = false; // v25: o botão mostra "Atualizando…"
+  let versaoJaEntrou = false; // v25: a nova já vale, mas esta página ainda é a antiga (havia algo aberto): o botão só abre de novo
+  /** v25: o número da versão de um service worker ('' = não respondeu: os de antes da v25 não sabem). */
+  const numeroDoSw = (w) => new Promise((ok) => {
+    if (!w) { ok(''); return; }
+    const canal = new MessageChannel();
+    canal.port1.onmessage = (e) => ok(String(e.data || ''));
+    setTimeout(() => ok(''), 1500);
+    try { w.postMessage({ tipo: 'numero' }, [canal.port2]); } catch (e) { ok(''); }
+  });
+  /** v25: dá para abrir de novo agora sem perder nada? (no Início, sem janela aberta; na tela de entrar, sem nada digitado) */
+  function podeAbrirDeNovo() {
+    if (pedindoDigital || janelaAberta) return false;
+    if (TELA === 'inicio') return true;
+    const campo = $('ent-senha');
+    return TELA === 'entrar' && !$('ent-entrar').disabled && document.activeElement !== campo && !(campo.value && campo.dataset.salva !== '1');
+  }
+  /**
+   * v25: entra na versão nova. Ela só começa a valer quando a antiga termina o que estava fazendo, e o Android pode levar até 5 minutos nisso.
+   * Passou de 2,5 segundos: os arquivos novos, que já estão no aparelho, entram no lugar dos antigos, e a página abre de novo.
+   */
+  async function trocarDeVersao() {
+    if (versaoJaEntrou) { location.reload(); return; }
+    if (!swEsperando || trocandoVersao) return;
+    const w = swEsperando;
+    trocandoVersao = true; pedimosAtualizacao = TELA;
+    if (TELA === 'inicio') redesenhar();
+    const [nova, atual] = await Promise.all([numeroDoSw(w), numeroDoSw(navigator.serviceWorker.controller)]);
+    w.postMessage('atualizar');
+    await new Promise(ok => setTimeout(ok, 2500));
+    try {
+      if (nova && !versaoJaEntrou && podeAbrirDeNovo()) {
+        const de = await caches.open(Base.cache + nova), para = await caches.open(Base.cache + (atual || VERSAO_ADMIN)), arquivos = await de.keys();
+        if (arquivos.length) { await Promise.all(arquivos.map(async (q) => para.put(q, await de.match(q)))); location.reload(); return; }
+      }
+    } catch (e) { /* sem espaço: espera a antiga terminar */ }
+    trocandoVersao = false;
+    if (TELA === 'inicio') { redesenhar(); if (!versaoJaEntrou && !janelaAberta) aviso('A versão nova já está no celular, mas a antiga ainda não terminou. Espere 5 minutos e abra o Administrador de novo.', 7000); }
+  }
   /** VX2.2: na tela de entrar, sem nada digitado, a versão nova entra sozinha (o aviso com o botão fica no Início, que ainda não apareceu). */
   function entrarVersaoNova() {
-    const campo = $('ent-senha');
-    if (!swEsperando || pedimosAtualizacao || TELA !== 'entrar' || pedindoDigital || janelaAberta || $('ent-entrar').disabled) return;
-    if (document.activeElement === campo || (campo.value && campo.dataset.salva !== '1')) return;
-    pedimosAtualizacao = true;
-    swEsperando.postMessage('atualizar');
+    if (swEsperando && !pedimosAtualizacao && TELA === 'entrar' && podeAbrirDeNovo()) trocarDeVersao();
   }
   if ('serviceWorker' in navigator) {
-    navigator.serviceWorker.addEventListener('controllerchange', () => { if (pedimosAtualizacao) { pedimosAtualizacao = false; location.reload(); } });
+    navigator.serviceWorker.addEventListener('controllerchange', () => {
+      if (!pedimosAtualizacao) return;
+      const mesmaTela = TELA === pedimosAtualizacao;
+      pedimosAtualizacao = '';
+      if (mesmaTela && podeAbrirDeNovo()) { location.reload(); return; }
+      versaoJaEntrou = true; trocandoVersao = false; // v25: entrou minutos depois, com a pessoa no meio de outra coisa: não fecha nada, o botão do Início abre de novo
+      if (TELA === 'inicio') redesenhar();
+    });
     window.addEventListener('load', async () => {
       try {
         const reg = await navigator.serviceWorker.register('sw.js', { scope: './', updateViaCache: 'none' }); // v17: a versão nova vem inteira da internet
-        const avisar = (w) => { swEsperando = w; if (TELA === 'inicio') redesenhar(); entrarVersaoNova(); };
+        const avisar = async (w) => {
+          if (await numeroDoSw(w) === VERSAO_ADMIN) { w.postMessage('atualizar'); return; } // v25: esta página já é a da versão nova (trocarDeVersao): só falta a antiga sair
+          if (w.state !== 'installed') return;
+          swEsperando = w;
+          if (TELA === 'inicio') redesenhar();
+          entrarVersaoNova();
+        };
         if (reg.waiting && navigator.serviceWorker.controller) avisar(reg.waiting);
         reg.addEventListener('updatefound', () => {
           const novo = reg.installing;
@@ -4401,7 +4474,7 @@ function lerItensEd() {
     inicio: ['A1', 'Início'], lanc: ['A2', 'Lançamentos'], 'lanc-ver': ['A3', 'Lançamento'], 'lanc-editar': ['A4', 'Editar lançamento'],
     pessoas: ['A5', 'Pessoas'], pessoa: ['A6', 'Pessoa'], veiculos: ['A7', 'Veículos'], veiculo: ['A8', 'Veículo'],
     'veiculo-editar': ['A9', 'Editar veículo'], gasto: ['A10', 'Gasto do veículo'], 'gasto-editar': ['A11', 'Editar gasto do veículo'],
-    entrar: ['A19', 'Entrar'], versoes: ['A25', 'Versões do app'], mudanca: ['A26', 'Mudança para o app novo'],
+    entrar: ['A19', 'Entrar'], versoes: ['A25', 'Versões do app'], mudanca: ['A26', 'Mudança para o app novo'], mercados: ['A27', 'Comparar mercados'],
     mais: ['A12', 'Mais'], lixo: ['A13', 'Lixeira'], melh: ['A14', 'Melhorias'], ia: ['A15', 'IA (uso e chave)'], listas: ['A16', 'Listas'],
     convite: ['A17', 'Convite'], aparelhos: ['A18', 'Aparelhos conectados'], avisos: ['A20', 'Avisos no celular'],
     rel: ['A21', 'Relatório do veículo'], 'rel-gastos': ['A22', 'Relatório · Gastos'], 'rel-desempenho': ['A23', 'Relatório · Desempenho'], 'rel-pneus': ['A24', 'Relatório · Pneus']

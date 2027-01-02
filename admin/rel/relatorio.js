@@ -505,10 +505,10 @@ const Relatorio = (() => {
   // ------------------------------------------------------------------
   //  Telas
   // ------------------------------------------------------------------
-  const R = { veiculoId: null, de: '', ate: '', aba: 'lista', abertos: new Set(), itensAbertos: new Set(), regs: [], ordem: 'recentes' };
+  const R = { veiculoId: null, de: '', ate: '', atalho: '', ano: 0, aba: 'lista', abertos: new Set(), itensAbertos: new Set(), regs: [], ordem: 'recentes' };
 
   function limpar() {
-    R.veiculoId = null; R.de = ''; R.ate = ''; R.aba = 'lista'; R.abertos = new Set(); R.itensAbertos = new Set(); R.assinatura = '';
+    R.veiculoId = null; R.de = ''; R.ate = ''; R.atalho = ''; R.ano = 0; R.aba = 'lista'; R.abertos = new Set(); R.itensAbertos = new Set(); R.assinatura = '';
     $('rg-corpo').innerHTML = ''; $('rd-corpo').innerHTML = '';
   }
 
@@ -531,14 +531,62 @@ const Relatorio = (() => {
       const p = periodoPadrao(R.regs);
       R.de = p ? p.de : '';
       R.ate = p ? p.ate : '';
+      R.atalho = '';
       R.abertos = new Set();
     }
     return v;
   }
   function subtitulo(v) { return `${v.modelo} · ${v.placa}`; }
 
+  // ---- v35: "Este mês" e "Ano", em cima do De… Até. As datas acompanham; mudou uma data à mão, nenhum dos dois fica marcado ----
+  const hojeIso = () => { const d = new Date(); return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`; };
+  const contam = () => R.regs.filter(r => r.tipo !== 'galeria' && !r.excluirPendente && r.data);
+  /** Os anos que têm gasto neste veículo, e sempre o de agora (é nele que a roleta abre). */
+  function anosDoVeiculo() { return [...new Set(contam().map(r => r.data.slice(0, 4)).concat(hojeIso().slice(0, 4)))].filter(a => /^\d{4}$/.test(a)).sort(); }
+  function usarAtalho(qual, ano, render) {
+    const h = hojeIso(), pre = qual === 'mes' ? h.slice(0, 7) : String(ano), agora = h.startsWith(pre);
+    if (!qual) { const p = periodoPadrao(R.regs); R.de = p.de; R.ate = p.ate; } // tocou de novo no que estava marcado: volta ao período completo
+    else {
+      const ultimo = contam().map(r => r.data).filter(d => d.startsWith(pre)).sort().pop() || ''; // (um gasto com a data de amanhã também entra)
+      R.de = qual === 'mes' ? pre + '-01' : pre + '-01-01'; R.ate = agora ? (ultimo > h ? ultimo : h) : pre + '-12-31';
+    }
+    R.atalho = qual; R.ano = qual === 'ano' ? Number(ano) : 0; R.abertos = new Set(); render();
+  }
+  function tocarAtalho(b, render) {
+    if (b.dataset.atalhoRel === 'mes') { usarAtalho(R.atalho === 'mes' ? '' : 'mes', 0, render); return; }
+    escolherAno(anosDoVeiculo(), R.ano || Number(hojeIso().slice(0, 4))).then((a) => { if (a) usarAtalho('ano', a, render); });
+  }
+  const ALTO_ANO = 56;
+  /** A roleta dos anos: arrasta para cima ou para baixo, e o do meio é o escolhido. Devolve o ano ou null. */
+  function escolherAno(anos, de) {
+    return new Promise((ok) => {
+      App().abrirDialogo('<div class="fundo-dialogo folha-fundo"><div class="dialogo g-folha folha-ano" role="dialog" aria-label="Escolha o ano"><div class="puxador" aria-hidden="true"></div><h3>Escolha o ano</h3>' +
+        `<div class="roleta-cx"><div class="roleta" id="rol-anos" tabindex="0" role="listbox" aria-label="Ano">${anos.map(a => `<button type="button" role="option" tabindex="-1" data-ano="${a}">${a}</button>`).join('')}</div></div>` +
+        '<div class="botoes"><button class="botao" type="button" id="rol-nao">Cancelar</button><button class="botao primario" type="button" id="rol-sim"></button></div></div></div>', () => ok(null), { fora: true });
+      const el = $('rol-anos'), bs = [...el.children]; let i = -1;
+      const marcar = () => {
+        const n = Math.max(0, Math.min(anos.length - 1, Math.round(el.scrollTop / ALTO_ANO))); if (n === i) return;
+        if (i >= 0) { try { if (navigator.vibrate) navigator.vibrate(8); } catch (e) { /* opcional */ } }
+        i = n; bs.forEach((b, k) => { b.className = k === i ? 'on' : Math.abs(k - i) === 1 ? 'perto' : ''; b.setAttribute('aria-selected', String(k === i)); }); $('rol-sim').textContent = 'Ver ' + anos[i];
+      };
+      const ir = (n, liso) => el.scrollTo({ top: Math.max(0, Math.min(anos.length - 1, n)) * ALTO_ANO, behavior: liso ? 'smooth' : 'auto' });
+      const fim = (a) => { App().fecharDialogo(); ok(a); };
+      el.addEventListener('scroll', marcar, { passive: true });
+      const comeco = anos.indexOf(String(de)); ir(comeco < 0 ? anos.length - 1 : comeco); marcar(); requestAnimationFrame(() => { ir(comeco < 0 ? anos.length - 1 : comeco); marcar(); });
+      // no computador: a seta do teclado e o arrastar com o mouse (no celular, o dedo já rola)
+      el.addEventListener('keydown', (e) => { const d = { ArrowUp: -1, ArrowDown: 1 }[e.key]; if (d) { e.preventDefault(); ir(i + d, true); } if (e.key === 'Enter') { e.preventDefault(); fim(Number(anos[i])); } });
+      let m = null; el.addEventListener('pointerdown', (e) => { if (e.pointerType === 'mouse') m = { y: e.clientY, s: el.scrollTop, andou: false }; });
+      el.addEventListener('pointermove', (e) => { if (!m || !(e.buttons & 1)) return; if (Math.abs(e.clientY - m.y) > 4 && !m.andou) { m.andou = true; el.style.scrollSnapType = 'none'; el.setPointerCapture(e.pointerId); } if (m.andou) el.scrollTop = m.s - (e.clientY - m.y); });
+      const largou = () => { if (!m) return; const a = m.andou; m = null; if (a) { el.style.scrollSnapType = ''; ir(Math.round(el.scrollTop / ALTO_ANO), true); el.dataset.arrastou = String(Date.now()); } };
+      el.addEventListener('pointerup', largou); el.addEventListener('pointercancel', largou);
+      el.addEventListener('click', (e) => { const b = e.target.closest('[data-ano]'); if (!b || Date.now() - Number(el.dataset.arrastou || 0) < 250) return; const k = bs.indexOf(b); if (k === i) fim(Number(anos[i])); else ir(k, true); });
+      $('rol-nao').onclick = () => fim(null); $('rol-sim').onclick = () => fim(Number(anos[i])); el.focus({ preventScroll: true });
+    });
+  }
+
   function periodoHtml(prefixo) {
-    return '<div class="periodo">' +
+    const at = (q, nome) => `<button type="button" class="${R.atalho === q ? 'on' : ''}" data-atalho-rel="${q}" aria-pressed="${R.atalho === q}">${nome}</button>`;
+    return `<div class="atalhos-rel">${at('mes', 'Este mês')}${at('ano', R.atalho === 'ano' ? 'Ano ' + R.ano : 'Ano')}</div><div class="periodo">` +
       `<div><label for="${prefixo}-de">De</label><button type="button" class="campo-data" id="${prefixo}-de"></button></div>` +
       `<div><label for="${prefixo}-ate">Até</label><button type="button" class="campo-data" id="${prefixo}-ate"></button></div></div>`;
   }
@@ -549,7 +597,7 @@ const Relatorio = (() => {
   function aoMudarPeriodo(prefixo, e, render) {
     const de = $(prefixo + '-de').value;
     const ate = $(prefixo + '-ate').value;
-    R.de = de; R.ate = ate;
+    R.de = de; R.ate = ate; R.atalho = ''; R.ano = 0;
     // "De" depois do "Até" (ou o contrário): o outro acompanha
     if (R.de && R.ate && R.de > R.ate) { if (e.target.id === prefixo + '-de') R.ate = R.de; else R.de = R.ate; }
     R.abertos = new Set();
@@ -796,6 +844,7 @@ const Relatorio = (() => {
       const b = e.target.closest('button');
       if (!b) return;
       if (b.classList.contains('campo-data')) { U().abrirCalendario(b); return; }
+      if (b.dataset.atalhoRel) { tocarAtalho(b, desenharGastos); return; }
       if (b.dataset.aba) { trocarAba(b.dataset.aba); return; }
       if (b.dataset.grupo) {
         if (R.abertos.has(b.dataset.grupo)) R.abertos.delete(b.dataset.grupo); else R.abertos.add(b.dataset.grupo);
@@ -825,6 +874,7 @@ const Relatorio = (() => {
     rd.addEventListener('click', (e) => {
       const b = e.target.closest('button.campo-data');
       if (b) { U().abrirCalendario(b); return; }
+      const at = e.target.closest('[data-atalho-rel]'); if (at) { tocarAtalho(at, desenharDesempenho); return; } // v35
       if (e.target.closest('[data-ordem]')) { // V11: ⇅ inverte a ordem e lembra
         R.ordem = R.ordem === 'antigos' ? 'recentes' : 'antigos';
         Banco.gravarConfig('ordemDesempenho', R.ordem);

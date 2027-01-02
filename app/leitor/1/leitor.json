@@ -1,0 +1,21 @@
+{
+ "letras": "'208-7>:],13!|;H./*54(6)su[9SYFDAPT@%\"r=q?Jl&xzetb<Lwih+IBN^_M}~ZCoEf\\UapyngQOk$cvWRGd°KXm`V#{jéÜíÉáÓüúóà ",
+ "arquivos": {
+  "achar.onnx.gz": {
+   "tamanho": 2204730,
+   "resumo": "33c5c5d3644293000cd3d7b54ded01692a12e6e3b299dc532e3fea43c4a0a4d8"
+  },
+  "ler.onnx.gz": {
+   "tamanho": 3504405,
+   "resumo": "a104fb7ea55bedfe303ef30723a89dd2f537d4ec0094ec3b18d7475cbf075c56"
+  },
+  "motor.js.gz": {
+   "tamanho": 25818,
+   "resumo": "07e558a21c09c485362f576ecd06bd900926c78595070a467e602da2263f026b"
+  },
+  "motor.wasm.gz": {
+   "tamanho": 3798999,
+   "resumo": "c7c5cae3d83ad05f86531e09c1d63902468c6c2d1896fc99c9583313a6e64bad"
+  }
+ }
+}
